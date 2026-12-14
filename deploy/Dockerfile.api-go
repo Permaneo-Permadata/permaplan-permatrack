@@ -1,0 +1,33 @@
+# syntax=docker/dockerfile:1
+FROM golang:1.26-alpine AS builder
+
+WORKDIR /src
+
+COPY apps/api-go/go.mod apps/api-go/go.sum* ./
+RUN go mod download
+
+COPY apps/api-go/ ./
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/api-go ./cmd/server
+
+FROM alpine:3.21 AS runtime
+
+RUN apk add --no-cache ca-certificates tzdata wget \
+    && adduser -D -u 10001 appuser
+
+WORKDIR /app
+COPY --from=builder /out/api-go /app/api-go
+COPY --from=builder /src/migrations /app/migrations
+
+RUN mkdir -p /app/data && chown -R appuser:appuser /app
+
+USER appuser
+
+ENV PORT=8080 \
+    TZ=America/Sao_Paulo
+
+EXPOSE 8080
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
+    CMD wget -qO- http://127.0.0.1:8080/api/health || exit 1
+
+ENTRYPOINT ["/app/api-go"]

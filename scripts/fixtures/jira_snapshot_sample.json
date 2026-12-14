@@ -1,0 +1,128 @@
+{
+  "issues": [
+    {
+      "key": "PDTI-246",
+      "fields": {
+        "project": { "key": "PDTI" },
+        "issuetype": { "id": "11464", "name": "Epic", "subtask": false },
+        "summary": "E7 - Evolução com IA (Revisão de PR)",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "heading",
+              "attrs": { "level": 2 },
+              "content": [{ "type": "text", "text": "Objetivo" }]
+            },
+            {
+              "type": "paragraph",
+              "content": [{ "type": "text", "text": "Automatizar detecção semântica de métricas e guardrails N0." }]
+            }
+          ]
+        },
+        "status": { "name": "Tarefas pendentes 🕓", "id": "11728" },
+        "priority": { "name": "High" },
+        "assignee": {
+          "accountId": "712020:1dcd4a42-888f-4055-a70c-283851606141",
+          "displayName": "Vinicius Nascimento"
+        },
+        "customfield_10015": "2026-12-01",
+        "duedate": "2027-01-16",
+        "timeoriginalestimate": 86400,
+        "timespent": 0
+      }
+    },
+    {
+      "key": "PDTI-247",
+      "fields": {
+        "project": { "key": "PDTI" },
+        "parent": { "key": "PDTI-246" },
+        "issuetype": { "id": "11463", "name": "Task", "subtask": false },
+        "summary": "Implementar motor cognitivo ia-permatrack com guardrails N0",
+        "description": "Serviço FastAPI na porta 8090 integrado ao motor Go.",
+        "status": { "name": "Blocked" },
+        "priority": { "name": "Highest" },
+        "assignee": {
+          "accountId": "712020:ebbb08a0-79d7-44fa-89af-a5c0f64ac896",
+          "displayName": "Vinicius Pinheiro"
+        },
+        "customfield_10015": "2026-12-03",
+        "duedate": "2026-12-12",
+        "timeoriginalestimate": 28800,
+        "timespent": 14400,
+        "comment": {
+          "comments": [
+            {
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [{ "type": "text", "text": "Aguardando liberação de IAM no projeto permai-agentes." }]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "PDTI-248",
+      "fields": {
+        "project": { "key": "PDTI" },
+        "parent": { "key": "PDTI-247" },
+        "issuetype": { "id": "11465", "name": "Sub-task", "subtask": true },
+        "summary": "Criar validador determinístico de PII e Faithfulness",
+        "status": { "id": "11730", "name": "Concluído ✅" },
+        "priority": { "name": "Medium" },
+        "assignee": {
+          "accountId": "712020:85452a39-82a9-4fee-b2dd-cc441c77543a",
+          "displayName": "Claudio Brum"
+        },
+        "customfield_10015": "2026-12-04",
+        "duedate": "2026-12-08",
+        "timeoriginalestimate": 14400,
+        "timespent": 14400
+      }
+    },
+    {
+      "key": "PLI-512",
+      "fields": {
+        "project": { "key": "PLI" },
+        "issuetype": { "id": "11463", "name": "Tarefa", "subtask": false },
+        "summary": "Pipeline dbt-gold de indicadores operacionais",
+        "status": { "id": "11733", "name": "BLOCK" },
+        "priority": { "name": "High" },
+        "assignee": {
+          "accountId": "712020:35a98456-1a9d-4586-b96b-3f3253717ab0",
+          "displayName": "Lucas Abraão"
+        },
+        "customfield_10015": "2026-12-02",
+        "duedate": "2026-12-15",
+        "timeoriginalestimate": 21600,
+        "timespent": 7200
+      }
+    },
+    {
+      "key": "PTI-88",
+      "fields": {
+        "project": { "key": "PTI" },
+        "issuetype": { "id": "14699", "name": "História", "subtask": false },
+        "summary": "Unificação visual Raleway & Dark Navy nos painéis",
+        "status": { "id": "11732", "name": "Em validação 🔍" },
+        "priority": { "name": "Medium" },
+        "assignee": {
+          "accountId": "712020:dcd37687-3fa6-4d4f-b4de-dfd2abd4cad1",
+          "displayName": "Isabela Caroline Freire Portella"
+        },
+        "customfield_10015": "2026-12-05",
+        "duedate": "2026-12-18",
+        "customfield_19145": { "value": "web-permaplan" },
+        "customfield_18901": { "value": "Evolução" }
+      }
+    }
+  ]
+}

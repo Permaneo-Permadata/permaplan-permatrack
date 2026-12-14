@@ -1,0 +1,453 @@
+import React, { useEffect } from 'react';
+import {
+  BarChart3,
+  CalendarRange,
+  Clock,
+  FolderPlus,
+  KanbanSquare,
+  RefreshCw,
+  ShieldCheck,
+  Table2,
+  X,
+} from 'lucide-react';
+import {
+  BlockedReasonModal,
+  CreateSpaceModal,
+  CreateTicketModal,
+  GoogleWorkspaceAuthPanel,
+  LoginModal,
+  NoCodeFieldModal,
+  NoCodePrioritiesModal,
+  NoCodeStatusModal,
+} from './components/ActionModals';
+import { AdminPanelView } from './components/AdminPanelView';
+import { AdminUsersModal } from './components/AdminUsersModal';
+import { CopilotDrawer } from './components/CopilotDrawer';
+import { GridView } from './components/GridView';
+import { KanbanView } from './components/KanbanView';
+import { OverviewView } from './components/OverviewView';
+import { PermaTrackView } from './components/PermaTrackView';
+import { ProjectGanttView } from './components/ProjectGanttView';
+import { Sidebar } from './components/Sidebar';
+import { SpacePermissionsModal } from './components/SpacePermissionsModal';
+import { TicketDrawer } from './components/TicketDrawer';
+import { Topbar } from './components/Topbar';
+import { useAppStore } from './store/useAppStore';
+import type { ViewMode } from './types/contract';
+import {
+  canManageMembersRole,
+  formatHours,
+  resolveEffectiveSpaceRole,
+} from './utils/format';
+
+const VIEW_TITLES: Record<ViewMode, string> = {
+  overview: 'Gestão de Projetos · Resumo & SLA',
+  kanban: 'Quadro Kanban',
+  grid: 'Grid Hierárquico de Atividades',
+  project: 'Project · Cronograma Integrado',
+  permatrack: 'PermaTrack · Alocação de Horas',
+  admin: 'Painel Admin · Usuários & Permissões',
+};
+
+const MODE_TABS: { id: ViewMode; label: string; icon: React.ReactNode }[] = [
+  { id: 'overview', label: 'Resumo', icon: <BarChart3 size={14} /> },
+  { id: 'kanban', label: 'Quadro Kanban', icon: <KanbanSquare size={14} /> },
+  { id: 'grid', label: 'Grid', icon: <Table2 size={14} /> },
+  { id: 'project', label: 'Project', icon: <CalendarRange size={14} /> },
+  { id: 'permatrack', label: 'PermaTrack', icon: <Clock size={14} /> },
+];
+
+export const App: React.FC = () => {
+  const bootstrap = useAppStore((s) => s.bootstrap);
+  const refreshWorkspaceSilently = useAppStore(
+    (s) => s.refreshWorkspaceSilently
+  );
+  const setSseStatus = useAppStore((s) => s.setSseStatus);
+
+  const isAuthenticated = useAppStore((s) => s.isAuthenticated);
+  const loadingInitial = useAppStore((s) => s.loadingInitial);
+  const currentUser = useAppStore((s) => s.currentUser);
+  const spaces = useAppStore((s) => s.spaces);
+  const activeSpaceKey = useAppStore((s) => s.activeSpaceKey);
+  const schema = useAppStore((s) => s.schema);
+
+  const activeView = useAppStore((s) => s.activeView);
+  const setActiveView = useAppStore((s) => s.setActiveView);
+  const totalCount = useAppStore((s) => s.totalCount);
+  const totalRollupHours = useAppStore((s) => s.totalRollupHours);
+  const setLoginModalOpen = useAppStore((s) => s.setLoginModalOpen);
+  const setCreateSpaceModalOpen = useAppStore(
+    (s) => s.setCreateSpaceModalOpen
+  );
+  const toasts = useAppStore((s) => s.toasts);
+  const dismissToast = useAppStore((s) => s.dismissToast);
+
+  const emailLower = (currentUser.email || '').toLowerCase();
+  const isMainAdmin =
+    Boolean(currentUser.is_main_admin) ||
+    emailLower === 'vinicius.pinheiro@grupopermaneo.com.br' ||
+    emailLower === 'guilherme.pandur@grupopermaneo.com.br';
+
+  // Initial load + Live EventSource (/api/events) without F5
+  useEffect(() => {
+    bootstrap();
+
+    let es: EventSource | null = null;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let unmounted = false;
+
+    const triggerSync = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        refreshWorkspaceSilently();
+      }, 120);
+    };
+
+    const connectSse = () => {
+      if (unmounted) return;
+      try {
+        es = new EventSource('/api/events');
+        es.onopen = () => {
+          setSseStatus(true);
+        };
+        es.onmessage = (ev) => {
+          setSseStatus(true);
+          try {
+            const payload = JSON.parse(ev.data);
+            if (payload && payload.type && payload.type !== 'connected') {
+              triggerSync();
+            }
+          } catch {
+            triggerSync();
+          }
+        };
+        [
+          'item_updated',
+          'schema_updated',
+          'worklog_updated',
+          'space_updated',
+          'members_updated',
+        ].forEach((evt) => {
+          es?.addEventListener(evt, () => triggerSync());
+        });
+        es.onerror = () => {
+          setSseStatus(false);
+          es?.close();
+          if (!unmounted) {
+            reconnectTimer = setTimeout(connectSse, 4000);
+          }
+        };
+      } catch {
+        setSseStatus(false);
+      }
+    };
+
+    connectSse();
+
+    return () => {
+      unmounted = true;
+      if (debounceTimer) clearTimeout(debounceTimer);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      es?.close();
+    };
+  }, [bootstrap, refreshWorkspaceSilently, setSseStatus]);
+
+  const renderToasts = () =>
+    toasts.length > 0 && (
+      <div className="pm-toast-stack" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className={`pm-toast ${t.tone}`}>
+            <span>{t.message}</span>
+            <button
+              type="button"
+              onClick={() => dismissToast(t.id)}
+              style={{
+                border: 0,
+                background: 'transparent',
+                color: 'inherit',
+                cursor: 'pointer',
+                padding: 0,
+                display: 'inline-flex',
+              }}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        ))}
+      </div>
+    );
+
+  // TELA PRINCIPAL DE LOGIN GOOGLE WORKSPACE (QUANDO DESLOGADO)
+  if (!isAuthenticated) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          width: '100vw',
+          background: 'var(--bg-deep)',
+          display: 'grid',
+          placeItems: 'center',
+          padding: 24,
+        }}
+      >
+        <div
+          className="pm-card"
+          style={{
+            width: 'min(490px, 95vw)',
+            overflow: 'hidden',
+            boxShadow: 'var(--shadow-lg)',
+          }}
+        >
+          <div
+            style={{
+              background: '#051235',
+              padding: '22px 26px',
+              color: '#FFFFFF',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <img
+              src="/brand/logo.svg"
+              alt="Grupo Permaneo"
+              style={{ width: 168, height: 'auto' }}
+            />
+            <div
+              style={{
+                fontSize: 11,
+                fontWeight: 700,
+                letterSpacing: 1.4,
+                color: '#A5A8E8',
+                textTransform: 'uppercase',
+              }}
+            >
+              PERMAPLAN · PERMATRACK · GOOGLE WORKSPACE
+            </div>
+          </div>
+
+          <div style={{ padding: '24px 26px' }}>
+            <GoogleWorkspaceAuthPanel />
+          </div>
+        </div>
+        {renderToasts()}
+      </div>
+    );
+  }
+
+  const activeSpaceObj =
+    spaces.find((s) => s.key === activeSpaceKey) || schema.space;
+  const hasNoDelegatedSpace = !loadingInitial && spaces.length === 0;
+  const effectiveSpaceRole = resolveEffectiveSpaceRole(
+    currentUser,
+    schema,
+    spaces,
+    activeSpaceKey
+  );
+  const canOpenAdminPanel =
+    isMainAdmin || canManageMembersRole(effectiveSpaceRole);
+  const visibleModeTabs = canOpenAdminPanel
+    ? [
+        ...MODE_TABS,
+        {
+          id: 'admin' as ViewMode,
+          label: 'Painel Admin',
+          icon: <ShieldCheck size={14} />,
+        },
+      ]
+    : MODE_TABS;
+
+  return (
+    <div className="pm-app-shell">
+      <Sidebar />
+
+      <div className="pm-main-col">
+        <Topbar />
+
+        {/* ESTADO ISOLADO: CONTA GOOGLE CONECTADA MAS SEM ESPAÇO VINCULADO */}
+        {hasNoDelegatedSpace && !isMainAdmin ? (
+          <main
+            className="pm-viewport"
+            style={{ display: 'grid', placeItems: 'center', padding: 24 }}
+          >
+            <div
+              className="pm-card"
+              style={{
+                maxWidth: 540,
+                width: '100%',
+                padding: '32px 34px',
+                textAlign: 'center',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: 14,
+              }}
+            >
+              <div
+                style={{
+                  width: 52,
+                  height: 52,
+                  borderRadius: 14,
+                  background: '#EEF0FA',
+                  border: '1px solid #D8DCF2',
+                  display: 'grid',
+                  placeItems: 'center',
+                  color: '#6467C1',
+                }}
+              >
+                <ShieldCheck size={26} />
+              </div>
+
+              <h1 style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>
+                Conta Google Corporativa Conectada ({currentUser.email})
+              </h1>
+
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: 13.5,
+                  color: 'var(--muted)',
+                  lineHeight: 1.55,
+                }}
+              >
+                Seu acesso ao PermaPlan está ativo, mas nenhum Espaço foi
+                delegado ao seu e-mail ainda. Solicite a liberação ao
+                Administrador do seu Espaço ou aos Main Admins.
+              </p>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                  marginTop: 8,
+                }}
+              >
+                <button
+                  type="button"
+                  className="pm-btn"
+                  onClick={() => setLoginModalOpen(true)}
+                >
+                  Trocar Conta Google
+                </button>
+                <button
+                  type="button"
+                  className="pm-btn pm-btn-primary"
+                  onClick={() => bootstrap()}
+                >
+                  <RefreshCw size={14} />
+                  <span>Verificar Novamente</span>
+                </button>
+              </div>
+            </div>
+          </main>
+        ) : hasNoDelegatedSpace && isMainAdmin ? (
+          <main
+            className="pm-viewport"
+            style={{ display: 'grid', placeItems: 'center', padding: 24 }}
+          >
+            <div
+              className="pm-card"
+              style={{
+                maxWidth: 500,
+                width: '100%',
+                padding: '30px 32px',
+                textAlign: 'center',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: 14,
+              }}
+            >
+              <h1 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>
+                Bem-vindo, Main Admin ({currentUser.name})
+              </h1>
+              <p style={{ margin: 0, fontSize: 13.5, color: 'var(--muted)' }}>
+                Nenhum espaço ativo no momento. Crie o primeiro espaço isolado
+                com os 7 status e 3 prioridades padrão.
+              </p>
+              <button
+                type="button"
+                className="pm-btn pm-btn-primary"
+                onClick={() => setCreateSpaceModalOpen(true)}
+              >
+                <FolderPlus size={15} />
+                <span>+ Novo Espaço</span>
+              </button>
+            </div>
+          </main>
+        ) : (
+          <>
+            {/* Subbarra com Título do Espaço e Mode Switcher das 5 Visões */}
+            <div className="pm-workspace-bar">
+              <div className="pm-space-headline">
+                <span className="pm-space-key-badge">{activeSpaceKey}</span>
+                <div>
+                  <h1>
+                    {activeSpaceObj?.name
+                      ? `${activeSpaceObj.name} · ${VIEW_TITLES[activeView]}`
+                      : VIEW_TITLES[activeView]}
+                  </h1>
+                  <div className="pm-space-meta tabular-nums">
+                    {totalCount} tickets ativos · Total de horas alocadas:{' '}
+                    <strong>{formatHours(totalRollupHours)}</strong>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                className="pm-mode-switcher"
+                role="tablist"
+                aria-label="Alternador de Visões PermaPlan e PermaTrack"
+              >
+                {visibleModeTabs.map((tab) => (
+                  <button
+                    key={tab.id}
+                    role="tab"
+                    aria-selected={activeView === tab.id}
+                    type="button"
+                    className={`pm-mode-tab ${activeView === tab.id ? 'active' : ''}`}
+                    onClick={() => setActiveView(tab.id)}
+                  >
+                    {tab.icon}
+                    <span>{tab.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Área Principal da Visão Ativa */}
+            <main className="pm-viewport">
+              {activeView === 'overview' && <OverviewView />}
+              {activeView === 'kanban' && <KanbanView />}
+              {activeView === 'grid' && <GridView />}
+              {activeView === 'project' && <ProjectGanttView />}
+              {activeView === 'permatrack' && <PermaTrackView />}
+              {activeView === 'admin' && <AdminPanelView />}
+            </main>
+          </>
+        )}
+      </div>
+
+      {/* Drawers e Modais Globais */}
+      <TicketDrawer />
+      <CopilotDrawer />
+      <SpacePermissionsModal />
+      <CreateSpaceModal />
+      <AdminUsersModal />
+      <CreateTicketModal />
+      <BlockedReasonModal />
+      <NoCodeStatusModal />
+      <NoCodePrioritiesModal />
+      <NoCodeFieldModal />
+      <LoginModal />
+
+      {renderToasts()}
+    </div>
+  );
+};
+
+export default App;

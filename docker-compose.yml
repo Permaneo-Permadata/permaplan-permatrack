@@ -1,0 +1,94 @@
+services:
+  permaplan-db:
+    image: postgres:16-alpine
+    container_name: permaplan-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-permaplan}
+      POSTGRES_USER: ${POSTGRES_USER:-permaplan}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CHANGE_ME_DB_PASSWORD}
+    volumes:
+      - permaplan_pgdata:/var/lib/postgresql/data
+      - ./apps/api-go/migrations/001_init_postgres.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-permaplan} -d ${POSTGRES_DB:-permaplan}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - permaplan-net
+
+  permaplan-ia:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.ia-permatrack
+    container_name: permaplan-ia
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    environment:
+      PORT: 8090
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-ia-permatrack}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    networks:
+      permaplan-net:
+        aliases:
+          - ia-permatrack
+
+  permaplan-api:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.api-go
+    container_name: permaplan-api
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    depends_on:
+      permaplan-db:
+        condition: service_healthy
+      permaplan-ia:
+        condition: service_started
+    environment:
+      PORT: 8080
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgres://${POSTGRES_USER:-permaplan}:${POSTGRES_PASSWORD:-CHANGE_ME_DB_PASSWORD}@permaplan-db:5432/${POSTGRES_DB:-permaplan}?sslmode=disable
+      IA_SERVICE_URL: http://permaplan-ia:8090
+      AUTH_MODE: ${AUTH_MODE:-development}
+      AUTH_ALLOW_HEADER_SWITCH: ${AUTH_ALLOW_HEADER_SWITCH:-true}
+      SESSION_SECRET: ${SESSION_SECRET:-CHANGE_ME_SESSION_SECRET_MIN_32_CHARS}
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      permaplan-net:
+        aliases:
+          - api-go
+
+  permaplan-web:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.web
+    container_name: permaplan-web
+    restart: unless-stopped
+    ports:
+      - "4174:80"
+    depends_on:
+      permaplan-api:
+        condition: service_healthy
+    networks:
+      - permaplan-net
+
+networks:
+  permaplan-net:
+    driver: bridge
+
+volumes:
+  permaplan_pgdata:

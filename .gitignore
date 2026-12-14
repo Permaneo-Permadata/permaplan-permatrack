@@ -1,0 +1,40 @@
+# Segredos & Variáveis de Ambiente (POL-SEGREDOS)
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+secrets/
+
+# Bancos Locais & Dados Voláteis
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+data/
+
+# Logs & Traces JSONL
+*.jsonl
+*.log
+
+# Dependências & Builds
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+bin/
+coverage.out
+
+# OS & IDEs
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

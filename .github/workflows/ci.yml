@@ -1,0 +1,84 @@
+name: CI — PermaPlan + PermaTrack (SYS-PLAN-SYS-TRACK)
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  secrets-scan:
+    name: Secrets Scan (Gitleaks / POL-SEGREDOS)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  api-go:
+    name: Backend Go 1.26 (Vet + Test + Build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/api-go
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Go 1.26
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache-dependency-path: apps/api-go/go.sum
+      - name: Go Vet
+        run: go vet ./...
+      - name: Go Test
+        run: go test -race -v ./...
+      - name: Go Build
+        run: go build ./...
+
+  ia-permatrack:
+    name: IAOps Python 3.12 (Ruff + Pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/ia-permatrack
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: uv sync
+      - name: Lint with Ruff
+        run: uv run ruff check .
+      - name: Run Pytest
+        run: uv run pytest -v
+
+  web:
+    name: Frontend React 19 + TS (Typecheck + Build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: TypeScript Check
+        run: npx tsc --noEmit
+      - name: Vite Production Build
+        run: npm run build

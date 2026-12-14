@@ -1,0 +1,668 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>SYS-PLAN-SYS-TRACK — Mapa Arquitetural PermaPlan + PermaTrack</title>
+<style>
+:root{
+  --crust:#11111b;--mantle:#181825;--base:#1e1e2e;
+  --s0:#313244;--s1:#45475a;--s2:#585b70;
+  --text:#cdd6f4;--sub:#a6adc8;--ov:#7f849c;
+  --blue:#89b4fa;--green:#a6e3a1;--yellow:#f9e2af;
+  --mauve:#cba6f7;--peach:#fab387;--red:#f38ba8;--teal:#94e2d5;
+  --pink:#f5c2e7;--sky:#89dceb;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--crust);color:var(--text);font:13px/1.5 'Segoe UI',system-ui,sans-serif;overflow:hidden;user-select:none}
+
+#bar{position:fixed;top:0;left:0;right:0;height:44px;background:var(--mantle);border-bottom:1px solid var(--s0);display:flex;align-items:center;gap:14px;padding:0 18px;z-index:20}
+#bar h1{font-size:14px;font-weight:600;letter-spacing:.2px}
+#bar .meta{font-size:12px;color:var(--sub)}
+#bar .sp{flex:1}
+#bar button{background:var(--s0);color:var(--text);border:1px solid var(--s1);border-radius:6px;padding:5px 12px;font-size:12px;cursor:pointer;transition:all .15s}
+#bar button:hover{background:var(--s1)}
+#bar button.primary{background:#243447;border-color:var(--blue);color:var(--blue);font-weight:600}
+
+#vp{position:fixed;top:44px;left:0;right:0;bottom:0;overflow:hidden;cursor:grab}
+#vp.pan{cursor:grabbing}
+#canvas{width:100%;height:100%;display:block}
+
+.hub rect{fill:var(--base);stroke:var(--mauve);stroke-width:2;rx:14}
+.hub .t{fill:var(--text);font-size:15px;font-weight:700}
+.hub .s{fill:var(--sub);font-size:11px}
+
+.node{cursor:pointer}
+.node rect.card{fill:var(--mantle);stroke:var(--s1);stroke-width:1.4;rx:10;transition:stroke .12s,fill .12s}
+.node:hover rect.card{fill:var(--base);stroke:var(--blue)}
+.node.sel rect.card{fill:var(--base);stroke:var(--mauve);stroke-width:2.2}
+.node .t{fill:var(--text);font-size:12.5px;font-weight:600}
+.node .s{fill:var(--sub);font-size:10.5px}
+.node .badge{font-size:11px;font-weight:700}
+
+.edge{fill:none;stroke:var(--s1);stroke-width:1.4}
+.edge.hi{stroke:var(--mauve);stroke-width:2}
+
+#legend{position:fixed;left:16px;bottom:14px;background:rgba(24,24,37,.92);border:1px solid var(--s0);border-radius:8px;padding:8px 12px;display:flex;gap:14px;font-size:11px;color:var(--sub);z-index:15;flex-wrap:wrap;max-width:calc(100vw - 32px)}
+#legend span{display:flex;align-items:center;gap:6px}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+
+#panel{position:fixed;top:44px;right:0;bottom:0;width:620px;max-width:94vw;background:var(--mantle);border-left:1px solid var(--s0);transform:translateX(100%);transition:transform .18s ease;z-index:25;display:flex;flex-direction:column;user-select:text}
+#panel.open{transform:translateX(0)}
+#phead{padding:16px 20px;border-bottom:1px solid var(--s0);display:flex;align-items:flex-start;gap:12px}
+#phead .titles{flex:1}
+#phead .tag{font-size:10px;text-transform:uppercase;letter-spacing:.8px;color:var(--mauve);font-weight:700}
+#phead h2{font-size:16px;margin-top:2px}
+#phead .sub{font-size:12px;color:var(--sub);margin-top:2px}
+#pclose{background:none;border:none;color:var(--sub);font-size:20px;cursor:pointer;padding:2px 8px;line-height:1}
+#pclose:hover{color:var(--text)}
+#pbody{flex:1;overflow-y:auto;padding:18px 20px 28px}
+
+.sec{margin-bottom:18px}
+.sec h3{font-size:11px;text-transform:uppercase;letter-spacing:.7px;color:var(--sub);margin-bottom:6px;font-weight:700}
+.sec p{color:var(--text);font-size:13px;line-height:1.6}
+.sec ul{list-style:none;display:flex;flex-direction:column;gap:6px}
+.sec li{background:var(--base);border:1px solid var(--s0);border-radius:6px;padding:8px 11px;font-size:12.5px;line-height:1.5}
+.sec li b{color:var(--sky)}
+.sec code{background:var(--crust);padding:1px 5px;border-radius:4px;font:11.5px Consolas,monospace;color:var(--peach)}
+
+.dg{background:var(--crust);border:1px solid var(--s0);border-radius:8px;padding:10px;margin:6px 0 14px;overflow-x:auto}
+.dg svg{display:block;margin:0 auto;max-width:100%;height:auto}
+
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:var(--base);border:1px solid var(--s1);border-radius:6px;padding:5px 10px;font-size:11.5px;color:var(--blue);cursor:pointer;transition:all .12s}
+.chip:hover{border-color:var(--blue);background:var(--s0)}
+
+#roadmap{position:fixed;top:44px;left:0;right:0;bottom:0;background:var(--crust);overflow-y:auto;padding:28px 36px 60px;display:none;z-index:18;user-select:text}
+#roadmap.open{display:block}
+#roadmap .wrap{max-width:960px;margin:0 auto}
+#roadmap .intro{background:var(--mantle);border:1px solid var(--s0);border-radius:10px;padding:16px 20px;margin-bottom:22px}
+#roadmap .intro h2{font-size:15px;margin-bottom:4px}
+#roadmap .intro p{color:var(--sub);font-size:12.5px}
+#roadmap code{background:var(--base);padding:1px 5px;border-radius:4px;font:11.5px Consolas,monospace;color:var(--peach)}
+.rtools{display:flex;gap:8px;margin-top:10px}
+.rtools button{background:var(--s0);color:var(--text);border:1px solid var(--s1);border-radius:5px;padding:4px 10px;font-size:11.5px;cursor:pointer}
+.rtools button:hover{background:var(--s1)}
+
+.rnode{border-left:2px solid var(--s0);margin-left:10px;padding-left:14px;margin-top:8px}
+.rnode.lvl0{border-left:none;margin-left:0;padding-left:0;margin-top:14px}
+.rrow{background:var(--mantle);border:1px solid var(--s0);border-radius:8px;padding:10px 13px;display:flex;align-items:flex-start;gap:10px;cursor:pointer;transition:border-color .12s}
+.rrow:hover{border-color:var(--s2)}
+.rnode.lvl0>.rrow{background:var(--base);border-color:var(--s1)}
+.rcaret{width:16px;color:var(--sub);font-size:11px;flex-shrink:0;margin-top:2px;transition:transform .12s;display:inline-block;text-align:center}
+.rnode.open>.rrow .rcaret{transform:rotate(90deg)}
+.rcaret.empty{visibility:hidden}
+.rdot{width:9px;height:9px;border-radius:50%;flex-shrink:0;margin-top:5px}
+.rmain{flex:1;min-width:0}
+.rmain .rt{font-weight:600;font-size:13px;color:var(--text)}
+.rmain .rs{font-size:12px;color:var(--sub);margin-top:2px;line-height:1.5}
+.rmain .rwhy{font-size:11.5px;color:var(--teal);margin-top:5px;padding-top:5px;border-top:1px dashed var(--s0)}
+.rgo{background:var(--s0);border:1px solid var(--s1);color:var(--blue);border-radius:5px;padding:3px 8px;font-size:11px;cursor:pointer;flex-shrink:0}
+.rgo:hover{border-color:var(--blue)}
+.rkids{display:none;margin-top:4px}
+.rnode.open>.rkids{display:block}
+</style>
+</head>
+<body>
+
+<div id="bar">
+  <h1>SYS-PLAN-SYS-TRACK — Anatomia &amp; Roteiro PermaPlan + PermaTrack</h1>
+  <span class="meta" id="cnt"></span>
+  <span class="sp"></span>
+  <button id="bRoadmap" class="primary">roteiro completo</button>
+  <button id="bFit">centralizar</button>
+</div>
+
+<div id="vp">
+  <svg id="canvas" xmlns="http://www.w3.org/2000/svg">
+    <g id="world">
+      <g id="edges"></g>
+      <g id="nodes"></g>
+    </g>
+  </svg>
+</div>
+
+<div id="legend">
+  <span><i class="dot" style="background:var(--green)"></i>Travado / Operando (✓)</span>
+  <span><i class="dot" style="background:var(--yellow)"></i>Parcial / Validação Gate 2 (!)</span>
+  <span><i class="dot" style="background:var(--ov)"></i>Planejado (·)</span>
+  <span><i class="dot" style="background:var(--red)"></i>Descartado / Eliminado (✕)</span>
+  <span style="color:var(--ov)">arraste para mover · scroll para zoom · clique num bloco para ver diagramas e porquês</span>
+</div>
+
+<div id="roadmap">
+  <div class="wrap">
+    <div class="intro">
+      <h2>Roteiro Completo — PermaPlan + PermaTrack (Contrato, Benchmark A1 vs A2, ADR_001 e Infra)</h2>
+      <p>Árvore navegável da fundação do <code>SYS-PLAN-SYS-TRACK</code> em <code>2026-12-08</code>: separação determinística vs generativa (<code>ADR_001</code>), benchmark <code>A1 vs A2</code> (Go <code>89,4x</code> mais rápido no SLA e <code>100%</code> no SSE de 184 conexões), contrato único <code>docs/CONTRACT.md</code> e esteira Docker/CI. Clique em <b>ver diagrama</b> para abrir o painel lateral.</p>
+      <div class="rtools">
+        <button id="rExpand">abrir tudo</button>
+        <button id="rCollapse">fechar tudo</button>
+      </div>
+    </div>
+    <div id="rtree"></div>
+  </div>
+</div>
+
+<aside id="panel">
+  <div id="phead">
+    <div class="titles">
+      <div class="tag" id="ptag"></div>
+      <h2 id="pt"></h2>
+      <div class="sub" id="ps"></div>
+    </div>
+    <button id="pclose" title="fechar">×</button>
+  </div>
+  <div id="pbody"></div>
+</aside>
+
+<script>
+const C = {
+  crust:'#11111b', mantle:'#181825', base:'#1e1e2e',
+  s0:'#313244', s1:'#45475a', s2:'#585b70',
+  text:'#cdd6f4', sub:'#a6adc8', ov:'#7f849c',
+  blue:'#89b4fa', green:'#a6e3a1', yellow:'#f9e2af',
+  mauve:'#cba6f7', peach:'#fab387', red:'#f38ba8', teal:'#94e2d5', sky:'#89dceb'
+};
+const ST = {
+  ok:   {c:C.green,  g:'✓', label:'Travado e verificado'},
+  warn: {c:C.yellow, g:'!', label:'Parcial / Aguardando Gate 2'},
+  todo: {c:C.ov,     g:'·', label:'Planejado'},
+  err:  {c:C.red,    g:'✕', label:'Descartado / Eliminado'}
+};
+
+function B(x,y,w,h,t,s,col=C.blue,fill=C.base){
+  const ty = s ? y+h/2-3 : y+h/2+4;
+  return `<g>
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="7" fill="${fill}" stroke="${col}" stroke-width="1.4"/>
+    <text x="${x+w/2}" y="${ty}" fill="${C.text}" font-size="11" font-weight="600" text-anchor="middle">${t}</text>
+    ${s?`<text x="${x+w/2}" y="${y+h/2+12}" fill="${C.sub}" font-size="9.5" text-anchor="middle">${s}</text>`:''}
+  </g>`;
+}
+function L(x1,y1,x2,y2,col=C.s2,dash=false){
+  return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="1.4" ${dash?'stroke-dasharray="4 3"':''} marker-end="url(#arr)"/>`;
+}
+function A(d,col=C.s2,dash=false){
+  return `<path d="${d}" fill="none" stroke="${col}" stroke-width="1.4" ${dash?'stroke-dasharray="4 3"':''} marker-end="url(#arr)"/>`;
+}
+function T(x,y,txt,col=C.sub,sz=10,anchor='middle'){
+  return `<text x="${x}" y="${y}" fill="${col}" font-size="${sz}" text-anchor="${anchor}">${txt}</text>`;
+}
+function SVG(w,h,body){
+  return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">
+    <defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="${C.s2}"/>
+    </marker></defs>${body}</svg>`;
+}
+
+const DRAW = {
+  hub: ()=>SVG(540,220,
+    B(14,22,148,50,'React 19 + Vite','DASHBOARDS + 4 Visões',C.blue)+
+    B(14,86,148,50,'Nginx Reverse Proxy','SPA + SSE unbuffered',C.teal)+
+    B(14,150,148,50,'Benchmark A1 vs A2','Go 89,4x SLA · 100% SSE',C.green)+
+    L(162,47,202,96)+L(162,111,202,111)+L(162,175,202,126)+
+    B(204,70,148,82,'Core Go 1.26 (:8080)','RBAC · N0 SLA · Hub SSE',C.mauve)+
+    L(352,96,390,47)+L(352,111,390,111)+L(352,126,390,175)+
+    B(392,22,136,50,'Postgres 16 / SQLite','Dual DB + Ledger JSONB',C.green)+
+    B(392,86,136,50,'IA PermaTrack (:8090)','Gemini 2.5 + Guard N0',C.peach)+
+    B(392,150,136,50,'CI/CD + POL-SEGREDOS','Gitleaks · Rollback <2m',C.yellow)
+  ),
+
+  design_system: ()=>SVG(540,205,
+    B(16,20,160,56,'Dark Theme (Padrão)','#0b1528 · #101d35 · Sage #a8d166',C.mauve)+
+    B(16,95,160,56,'Light Theme','#f5f3ec · Sidebar Navy #0e192d',C.blue)+
+    L(176,48,215,85)+L(176,123,215,105)+
+    B(217,62,142,68,'Fonte Raleway','Identidade Permaneo',C.green)+
+    L(359,96,395,55)+L(359,96,395,135)+
+    B(397,24,130,56,'Paleta Analítica','8 tons pastel vivos',C.teal)+
+    B(397,104,130,56,'Brand Assets','/brand/logo & favicon',C.peach)+
+    T(270,185,'Proibido cinza padrão Atlassian — 100% aderente a DASHBOARDS',C.sub,10)
+  ),
+
+  visoes_nocode: ()=>SVG(540,215,
+    B(14,20,118,46,'1. Resumo + SLA','Donuts + KPIs 7d',C.green)+
+    B(140,20,118,46,'2. Kanban','Drag & Drop + WIP',C.blue)+
+    B(266,20,118,46,'3. Grid / Tabela','[+ Coluna] No-Code',C.mauve)+
+    B(392,20,134,46,'4. Gantt / Timeline','Barras + Dependências',C.peach)+
+    L(73,66,220,104)+L(199,66,250,104)+L(325,66,285,104)+L(459,66,315,104)+
+    B(175,106,190,46,'Schema No-Code do Espaço','statuses[] + custom_fields[]',C.teal)+
+    L(270,152,270,172)+
+    B(130,172,280,32,'Ticket Studio + PermaTrack + Copiloto em tempo real','',C.green)
+  ),
+
+  core_go_sse: ()=>SVG(540,215,
+    B(14,22,145,50,'HTTP REST /api/*','RBAC 401/403 · Anti-Lockout',C.blue)+
+    B(14,88,145,50,'Trava Status 422','requires_note -> BLOCKED',C.yellow)+
+    B(14,154,145,50,'Roll-up Recursivo','allocated_hours dos filhos',C.teal)+
+    L(159,47,200,98)+L(159,113,200,113)+L(159,179,200,128)+
+    B(202,72,150,82,'Go 1.26 Engine','89,4x vs Python no SLA',C.green)+
+    L(352,98,390,52)+L(352,126,390,152)+
+    B(392,24,136,56,'Hub SSE (/api/events)','184 conns · 100% · <5ms',C.mauve)+
+    B(392,124,136,56,'Fallback IA Local','Disponibilidade 100%',C.peach)
+  ),
+
+  postgres_jsonb: ()=>SVG(540,215,
+    B(14,25,155,54,'PostgreSQL 16 (Prod)','pgx/v5 + JSONB custom_values',C.blue)+
+    B(14,105,155,54,'SQLite WAL (Local)','modernc.org/sqlite zero-setup',C.teal)+
+    L(169,52,208,82)+L(169,132,208,104)+
+    B(210,60,140,68,'Camada Repository','Auto-seed PDTI · PLI · PTI',C.green)+
+    L(350,82,388,48)+L(350,104,388,132)+
+    B(390,22,136,52,'8 Usuários Oficiais','usr_vp .. usr_vw',C.mauve)+
+    B(390,106,136,52,'Activity Ledger','Append-only auditável',C.peach)+
+    T(270,192,'001_init_postgres.sql versionado · volume permaplan_pgdata persistente',C.sub,10)
+  ),
+
+  motor_n0: ()=>SVG(540,215,
+    B(14,22,150,52,'issue_activity_ledger','Transições de status',C.blue)+
+    B(14,96,150,52,'Calendário Útil BRT','Seg-Sex 09h-18h (Pausa BLOCKED)',C.teal)+
+    L(164,48,204,84)+L(164,122,204,102)+
+    B(206,60,145,68,'Motor N0 (Go)','Rateio <= 8.0h/dia exato',C.green)+
+    L(351,82,390,48)+L(351,106,390,134)+
+    B(392,22,136,54,'permatrack_worklogs','draft -> user -> manager',C.mauve)+
+    B(392,108,136,54,'SLA Health Metrics','on_track · at_risk · breached',C.yellow)+
+    T(270,194,'Zero inferência probabilística em números: 100% determinístico e auditável',C.sub,10)
+  ),
+
+  ia_permatrack: ()=>SVG(540,215,
+    B(14,24,148,52,'Payload Auditado Go','Ledger + horas N0 exatas',C.blue)+
+    B(14,104,148,52,'Pergunta Copiloto','Espaço ativo (PDTI/PLI/PTI)',C.teal)+
+    L(162,50,202,84)+L(162,130,202,106)+
+    B(204,60,148,70,'Python 3.12 + uv','Gemini 2.5 Flash (:8090)',C.peach)+
+    L(352,82,390,48)+L(352,108,390,134)+
+    B(392,20,136,54,'Faithfulness N0','Valida cited_codes e horas',C.green)+
+    B(392,108,136,54,'Telemetria OTel','iaops_comum · latency_ms',C.mauve)+
+    T(270,194,'ADR_001: IA apenas redige e sintetiza sobre fatos pré-calculados pelo Go',C.sub,10)
+  ),
+
+  deploy_telemetria: ()=>SVG(540,215,
+    B(14,20,150,50,'GitHub Actions CI','Gitleaks · Go · Ruff/Pytest · TS',C.green)+
+    B(14,88,150,50,'Docker Compose','db + ia + api + web (bridge)',C.blue)+
+    B(14,154,150,50,'POL-SEGREDOS','.gitignore + .env.example',C.teal)+
+    L(164,45,204,96)+L(164,113,204,113)+L(164,179,204,128)+
+    B(206,72,148,80,'Nginx (:4174 -> :80)','proxy_buffering off (SSE)',C.mauve)+
+    L(354,96,392,50)+L(354,124,392,148)+
+    B(394,24,134,54,'Rollback < 2 min','Tag estável + PG volume',C.yellow)+
+    B(394,122,134,54,'Gate 2 Pendente','Subir stack & QA E2E',C.yellow)
+  )
+};
+
+const D = {
+  __hub: {
+    side:'C', st:'ok', tag:'visão geral · ADR_001',
+    t:'PermaPlan + PermaTrack (SYS-PLAN-SYS-TRACK)',
+    s:'Arquitetura híbrida Go 1.26 + React 19 + Python 3.12 / Gemini 2.5 Flash + PostgreSQL 16',
+    dg:'hub',
+    what:'Plataforma unificada de gestão ágil no-code (PermaPlan) e extração automática de horas/SLA auditada por IA (PermaTrack), substituindo o fluxo fragmentado de Jira + apontamento manual.',
+    why:'O benchmark empírico A1 vs A2 em 2026-12-08 comprovou que o Core Go 1.26 é 89,4x mais rápido no motor determinístico de SLA/horas e sustenta 100% das 184 conexões SSE simultâneas (<5ms), enquanto Python 3.12 isola a camada generativa (ADR_001).',
+    how:[
+      '<b>Core Go 1.26 (:8080):</b> API REST, RBAC (viewer/edit/manager/admin), Motor N0 e Hub SSE.',
+      '<b>IA PermaTrack (:8090):</b> FastAPI + uv + Gemini 2.5 Flash com guarda Faithfulness N0 e OpenTelemetry.',
+      '<b>Frontend React 19 (:4174 / :5173):</b> Design System DASHBOARDS com 4 visões no-code e painel PermaTrack.',
+      '<b>Persistência Dual:</b> PostgreSQL 16 + JSONB em produção e SQLite WAL zero-setup em dev.'
+    ],
+    now:'Fundação multi-squad, Dockerfiles, Nginx SSE, CI/CD e governança documental concluídos em 2026-12-08; aguardando Gate 2 para subida completa e QA E2E.',
+    att:['Gate 2 pendente: executar docker compose up -d --build e validar saúde ponta a ponta.'],
+    go:['core_go_sse','motor_n0','ia_permatrack','deploy_telemetria']
+  },
+
+  design_system: {
+    side:'L', st:'ok', tag:'frontend · identidade visual',
+    t:'Design System DASHBOARDS',
+    s:'Tokens Dark/Light, fonte Raleway, Sidebar Navy e paleta analítica pastel viva',
+    dg:'design_system',
+    what:'Sistema visual oficial do Grupo Permaneo aplicado em apps/web, com Dark Theme (#0b1528, #101d35, #a8d166) como padrão inicial e Light Theme (#f5f3ec) mantendo sidebar Navy institucional.',
+    why:'Garante identidade corporativa consistente em todos os painéis analíticos e elimina o visual genérico de ferramentas legadas.',
+    how:[
+      '<b>Tipografia:</b> Raleway com fallback system-ui.',
+      '<b>Paleta Pastel Viva:</b> 8 cores semânticas (#a8d166, #74b878, #5b9bd5, #67aee0, #9c7bd1, #e39359, #deb959, #de6f6f) para Donuts, Gantt e badges de SLA.',
+      '<b>Marca:</b> /brand/logo.svg e /brand/favicon.svg integrados na sidebar.'
+    ],
+    now:'Tokens definidos em docs/CONTRACT.md e implementados no frontend.',
+    att:[],
+    go:['visoes_nocode','__hub']
+  },
+
+  visoes_nocode: {
+    side:'L', st:'ok', tag:'frontend · experiência do usuário',
+    t:'4 Visões No-Code + Studio',
+    s:'Resumo/SLA, Kanban, Grid [+ Coluna], Gantt + Ticket Studio e PermaTrack',
+    dg:'visoes_nocode',
+    what:'Interface SPA em React 19 + TypeScript que renderiza dinamicamente colunas (statuses[]) e campos customizados (custom_fields[]) configurados por espaço (PDTI, PLI, PTI).',
+    why:'Permite que gestores (role manager/admin) adaptem fluxos e colunas sem deploy de código, mantendo sincronia em tempo real via SSE.',
+    how:[
+      '<b>Resumo + SLA:</b> KPIs 7d, donuts de status/tipo/responsável e blocos reordenáveis via drag-and-drop.',
+      '<b>Kanban & Grid:</b> Movimentação com lexorank, trava WIP e adição instantânea de colunas no-code.',
+      '<b>Gantt & Ticket Studio:</b> Hierarquia de 3 níveis (Epic -> Task/Story/Bug -> Sub-task) com roll-up de horas.'
+    ],
+    now:'Integrado aos contratos JSON de /api/spaces/{spaceKey}/schema e /api/events.',
+    att:[],
+    go:['design_system','core_go_sse']
+  },
+
+  core_go_sse: {
+    side:'L', st:'ok', tag:'backend · performance & rbac',
+    t:'Core Golang 1.26 + Hub SSE',
+    s:'API REST, RBAC estrito (401/403), trava 422 e stream SSE < 5ms',
+    dg:'core_go_sse',
+    what:'Núcleo transacional em Go 1.26 responsável por autenticação, autorização RBAC, regras de transição de tickets, roll-up recursivo e broadcast Server-Sent Events.',
+    why:'No benchmark A1 vs A2, Go superou Python em 89,4x no cálculo de SLA e manteve 100% de entrega em 184 conexões SSE concorrentes.',
+    how:[
+      '<b>RBAC + Anti-Lockout:</b> Bloqueio estrito 403 por papel e proteção contra rebaixamento do último admin.',
+      '<b>Trava 422:</b> Transição para status com requires_note=true (ex.: BLOCKED) sem justificativa retorna HTTP 422.',
+      '<b>Hub SSE:</b> Emite item_updated, schema_updated e worklog_updated em < 5ms.'
+    ],
+    now:'Implementado com fallback determinístico caso o serviço IA Python esteja indisponível.',
+    att:['Em produção, configurar AUTH_MODE=production e AUTH_ALLOW_HEADER_SWITCH=false.'],
+    go:['motor_n0','postgres_jsonb','deploy_telemetria']
+  },
+
+  postgres_jsonb: {
+    side:'R', st:'ok', tag:'dataops · persistência dual',
+    t:'PostgreSQL 16 + JSONB & SQLite WAL',
+    s:'DDL 001_init_postgres.sql, auto-seed PDTI/PLI/PTI e Ledger append-only',
+    dg:'postgres_jsonb',
+    what:'Camada de dados dual: PostgreSQL 16-alpine com colunas JSONB em produção e SQLite WAL (modernc.org/sqlite) para execução local zero-setup.',
+    why:'Permite rodar testes e desenvolvimento local sem dependência de Docker enquanto garante integridade relacional + flexibilidade no-code (JSONB) em produção.',
+    how:[
+      '<b>Auto-seed Idempotente:</b> Popula espaços PDTI, PLI e PTI e os 8 usuários oficiais Permaneo.',
+      '<b>issue_activity_ledger:</b> Registro append-only de toda mutação de ticket e comentário.',
+      '<b>permatrack_worklogs:</b> Ciclo draft -> confirmed_by_user -> approved_by_manager.'
+    ],
+    now:'Migrations e volume permaplan_pgdata configurados no docker-compose.yml.',
+    att:[],
+    go:['core_go_sse','motor_n0']
+  },
+
+  motor_n0: {
+    side:'R', st:'ok', tag:'mlops · determinístico n0',
+    t:'Motor N0 SLA / Horas',
+    s:'Seg-Sex 09h-18h BRT, pausa em BLOCKED, rateio <= 8.0h/dia e roll-up',
+    dg:'motor_n0',
+    what:'Engine determinística em Go que calcula active_business_mins, blocked_business_mins, sla_status e rateia até 8.0h/dia sobre os tickets movimentados pelo colaborador.',
+    why:'Decisão ADR_001: cálculos financeiros, contratuais e de SLA exigem determinismo absoluto e auditabilidade matemática, nunca inferência probabilística.',
+    how:[
+      '<b>Horário Comercial BRT:</b> Contabiliza exclusivamente seg-sex 09h-18h (America/Sao_Paulo).',
+      '<b>Pausa Automática:</b> Tempo em status com sla_behavior=paused (BLOCKED) não penaliza SLA ativo.',
+      '<b>Roll-up Recursivo:</b> Pais sempre somam allocated_hours dos filhos; folhas usam direct_hours.'
+    ],
+    now:'Validado no benchmark A1 vs A2 com ganho de 89,4x sobre implementação Python.',
+    att:[],
+    go:['core_go_sse','ia_permatrack']
+  },
+
+  ia_permatrack: {
+    side:'R', st:'ok', tag:'iaops · camada generativa',
+    t:'IA do PermaTrack (Gemini 2.5)',
+    s:'Justificativas factuais, Copiloto Permaneo, Faithfulness N0 e OTel',
+    dg:'ia_permatrack',
+    what:'Microserviço Python 3.12 + uv que recebe contexto auditado do Go para gerar justificativas de worklog (/v1/justify-worklog) e responder dúvidas operacionais (/v1/copilot-ask).',
+    why:'Isola SDKs de LLM, prompts e guardrails (Faithfulness N0) do core transacional Go, garantindo troca simples de modelo e observabilidade via iaops_comum.',
+    how:[
+      '<b>Faithfulness N0:</b> Confere que cited_codes e números pertencem ao ledger enviado pelo Go.',
+      '<b>Telemetria OpenTelemetry:</b> Exporta latency_ms, model e status de fidelidade.',
+      '<b>Resiliência:</b> Timeout controlado com fallback determinístico no Backend Go.'
+    ],
+    now:'Containerizado em deploy/Dockerfile.ia-permatrack com usuário não-root.',
+    att:['Preencher GEMINI_API_KEY no .env para ativar inferência Gemini 2.5 Flash em produção.'],
+    go:['motor_n0','deploy_telemetria']
+  },
+
+  deploy_telemetria: {
+    side:'R', st:'warn', tag:'devops · ci/cd & gate 2',
+    t:'Deploy, Nginx SSE & CI/CD',
+    s:'Docker Compose, proxy_buffering off, Gitleaks, Rollback < 2 min',
+    dg:'deploy_telemetria',
+    what:'Esteira completa de entrega: 3 Dockerfiles otimizados em deploy/, nginx.conf com suporte SSE, docker-compose.yml isolado, GitHub Actions CI e documentação DevOps/DataOps/IAOps/MLOps.',
+    why:'Garante reprodutibilidade, zero vazamento de segredos (POL-SEGREDOS + Gitleaks), streaming SSE sem buffering no Nginx e reversão em menos de 2 minutos.',
+    how:[
+      '<b>Nginx SSE:</b> proxy_buffering off; proxy_cache off; proxy_read_timeout 86400s; em /api/.',
+      '<b>CI (.github/workflows/ci.yml):</b> Gitleaks, go test -race, ruff + pytest, tsc --noEmit + vite build.',
+      '<b>Blindagem:</b> .gitignore bloqueia .env, *.db*, *.key, *.pem e *.jsonl.'
+    ],
+    now:'Todos os artefatos criados e validados; aguardando aprovação do Gate 2 para subir a stack.',
+    att:['Próxima ação literal: aprovar Gate 2 e executar docker compose up -d --build.'],
+    go:['core_go_sse','ia_permatrack','__hub']
+  }
+};
+
+const TREE = [
+  {t:'Fase 1 — Decisão Arquitetural ADR_001 & Benchmark A1 vs A2 (2026-12-08)', st:'ok', ref:'__hub',
+   s:'Comparação empírica entre stack monolítica Python (A1) e Core Go 1.26 + IA Python (A2).',
+   why:'Go venceu por 89,4x no cálculo de SLA/horas e atingiu 100% de estabilidade com 184 conexões SSE.',
+   kids:[
+     {t:'Separação Determinístico N0 (Go) vs Generativo (Python)', st:'ok', ref:'motor_n0',
+      s:'Cálculo de minutos úteis BRT, pausa BLOCKED e roll-up ficam 100% no Go.'},
+     {t:'Congelamento do Contrato Único (docs/CONTRACT.md)', st:'ok', ref:'core_go_sse',
+      s:'Rotas /api/*, 8 usuários oficiais Permaneo, matriz RBAC e tokens DASHBOARDS travados.'}
+   ]},
+  {t:'Fase 2 — Core Transacional, Persistência Dual & Motor N0', st:'ok', ref:'core_go_sse',
+   s:'Implementação de apps/api-go com PostgreSQL 16 + SQLite WAL e Hub SSE < 5ms.',
+   why:'SQLite WAL permite rodar localmente sem Docker; PostgreSQL 16 + JSONB garante escala e consultas ricas em produção.',
+   kids:[
+     {t:'Trava HTTP 422 para status BLOCKED sem justificativa', st:'ok', ref:'core_go_sse',
+      s:'Impede bloqueios silenciosos e preserva integridade do cálculo de pausa de SLA.'},
+     {t:'Roll-up recursivo de allocated_hours', st:'ok', ref:'postgres_jsonb',
+      s:'Épicos e Tasks agregam automaticamente as horas das Sub-tasks filhas.'}
+   ]},
+  {t:'Fase 3 — Frontend React 19, Design System DASHBOARDS & 4 Visões', st:'ok', ref:'visoes_nocode',
+   s:'SPA com Dark/Light Theme, Resumo/SLA, Kanban, Grid [+ Coluna], Gantt e PermaTrack.',
+   why:'Campos e colunas no-code evitam retrabalho de engenharia a cada mudança de processo nos espaços PDTI, PLI e PTI.',
+   kids:[
+     {t:'Identidade Visual Grupo Permaneo (DASHBOARDS)', st:'ok', ref:'design_system',
+      s:'Dark Theme (#0b1528 / #101d35 / #a8d166) e Light Theme com sidebar Navy.'}
+   ]},
+  {t:'Fase 4 — IA do PermaTrack, Guardrails & Telemetria IAOps', st:'ok', ref:'ia_permatrack',
+   s:'Serviço Python 3.12 + uv com Gemini 2.5 Flash, Faithfulness N0 e OpenTelemetry.',
+   why:'A IA sintetiza justificativas e responde ao Copiloto exclusivamente sobre fatos e códigos pré-auditados pelo Go.',
+   kids:[
+     {t:'Fallback determinístico no Core Go', st:'ok', ref:'ia_permatrack',
+      s:'Garante continuidade de apontamento mesmo se a API externa de LLM estiver indisponível.'}
+   ]},
+  {t:'Fase 5 — Infraestrutura Docker, Nginx SSE, CI/CD & Gate 2', st:'warn', ref:'deploy_telemetria',
+   s:'Dockerfiles multi-stage em deploy/, docker-compose.yml, .github/workflows/ci.yml e governança.',
+   why:'proxy_buffering off no Nginx é obrigatório para streaming SSE em tempo real; Gitleaks impõe POL-SEGREDOS no CI.',
+   kids:[
+     {t:'Governança Documental & Mapa HTML', st:'ok', ref:'deploy_telemetria',
+      s:'RECAP.md, mapa.html, README.md, DevOps.md, DataOps.md, IAOps.md e MLOps.md publicados.'},
+     {t:'Gate 2 — Subida da Stack & Homologação E2E', st:'warn', ref:'deploy_telemetria',
+      s:'Aguardando autorização para executar docker compose up -d --build e validar E2E.'}
+   ]}
+];
+
+const svg = document.getElementById('canvas');
+const world = document.getElementById('world');
+const gEdges = document.getElementById('edges');
+const gNodes = document.getElementById('nodes');
+
+const NW = 275, NH = 62, HW = 300, HH = 86;
+const layout = {};
+
+function buildGraph(){
+  const leftKeys = Object.keys(D).filter(k=>D[k].side==='L');
+  const rightKeys = Object.keys(D).filter(k=>D[k].side==='R');
+  const gapY = 88;
+
+  layout.__hub = {x:-HW/2, y:-HH/2, w:HW, h:HH};
+
+  const lH = (leftKeys.length-1)*gapY;
+  leftKeys.forEach((k,i)=>{
+    layout[k] = {x: -HW/2 - 150 - NW, y: -lH/2 + i*gapY - NH/2, w:NW, h:NH};
+  });
+  const rH = (rightKeys.length-1)*gapY;
+  rightKeys.forEach((k,i)=>{
+    layout[k] = {x: HW/2 + 150, y: -rH/2 + i*gapY - NH/2, w:NW, h:NH};
+  });
+
+  gEdges.innerHTML = '';
+  gNodes.innerHTML = '';
+
+  Object.keys(D).forEach(k=>{
+    if(k==='__hub') return;
+    const a = layout.__hub, b = layout[k];
+    const left = D[k].side==='L';
+    const x1 = left ? a.x : a.x+a.w;
+    const y1 = a.y + a.h/2;
+    const x2 = left ? b.x+b.w : b.x;
+    const y2 = b.y + b.h/2;
+    const mx = (x1+x2)/2;
+    const p = document.createElementNS('http://www.w3.org/2000/svg','path');
+    p.setAttribute('class','edge');
+    p.setAttribute('data-to',k);
+    p.setAttribute('d',`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`);
+    gEdges.appendChild(p);
+  });
+
+  {
+    const b = layout.__hub;
+    const g = document.createElementNS('http://www.w3.org/2000/svg','g');
+    g.setAttribute('class','hub node');
+    g.setAttribute('data-id','__hub');
+    g.setAttribute('transform',`translate(${b.x},${b.y})`);
+    g.innerHTML = `
+      <rect class="card" width="${b.w}" height="${b.h}"/>
+      <text class="t" x="${b.w/2}" y="34" text-anchor="middle">PermaPlan + PermaTrack</text>
+      <text class="s" x="${b.w/2}" y="54" text-anchor="middle">SYS-PLAN-SYS-TRACK · ADR_001</text>
+      <text class="s" x="${b.w/2}" y="70" text-anchor="middle" style="fill:${C.mauve}">clique para visão geral</text>
+    `;
+    g.onclick = e=>{e.stopPropagation(); openNode('__hub');};
+    gNodes.appendChild(g);
+  }
+
+  Object.keys(D).forEach(k=>{
+    if(k==='__hub') return;
+    const d = D[k], b = layout[k], st = ST[d.st]||ST.ok;
+    const g = document.createElementNS('http://www.w3.org/2000/svg','g');
+    g.setAttribute('class','node');
+    g.setAttribute('data-id',k);
+    g.setAttribute('transform',`translate(${b.x},${b.y})`);
+    const trunc = (s,n)=> s.length>n ? s.slice(0,n-1)+'…' : s;
+    g.innerHTML = `
+      <rect class="card" width="${b.w}" height="${b.h}"/>
+      <rect x="0" y="0" width="5" height="${b.h}" rx="3" fill="${st.c}"/>
+      <text class="t" x="15" y="25">${trunc(d.t,33)}</text>
+      <text class="s" x="15" y="44">${trunc(d.s,42)}</text>
+      <text class="badge" x="${b.w-14}" y="26" text-anchor="end" fill="${st.c}">${st.g}</text>
+    `;
+    g.onclick = e=>{e.stopPropagation(); openNode(k);};
+    gNodes.appendChild(g);
+  });
+
+  const tot = Object.keys(D).length - 1;
+  const okc = Object.entries(D).filter(([k,x])=>k!=='__hub' && x.st==='ok').length;
+  document.getElementById('cnt').textContent = `${okc}/${tot} blocos travados · ${tot-okc} aguardando Gate 2 · 2026-12-08`;
+}
+
+let tx=0, ty=0, sc=1, drag=false, sx=0, sy=0;
+const vp = document.getElementById('vp');
+function applyTf(){ world.setAttribute('transform',`translate(${tx},${ty}) scale(${sc})`); }
+function fit(){
+  const r = vp.getBoundingClientRect();
+  tx = r.width/2; ty = r.height/2; sc = Math.min(r.width/1080, r.height/620, 1.08);
+  applyTf();
+}
+vp.onmousedown = e=>{ drag=true; sx=e.clientX-tx; sy=e.clientY-ty; vp.classList.add('pan'); };
+window.onmousemove = e=>{ if(!drag) return; tx=e.clientX-sx; ty=e.clientY-sy; applyTf(); };
+window.onmouseup = ()=>{ drag=false; vp.classList.remove('pan'); };
+vp.onwheel = e=>{
+  e.preventDefault();
+  const r = vp.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  const k = e.deltaY < 0 ? 1.12 : 0.89;
+  const nsc = Math.max(0.35, Math.min(2.6, sc*k));
+  tx = mx - (mx-tx)*(nsc/sc);
+  ty = my - (my-ty)*(nsc/sc);
+  sc = nsc; applyTf();
+};
+document.getElementById('bFit').onclick = fit;
+window.onresize = fit;
+
+const panel = document.getElementById('panel');
+function openNode(k){
+  const d = D[k]; if(!d) return;
+  document.querySelectorAll('.node').forEach(n=>n.classList.toggle('sel', n.dataset.id===k));
+  document.querySelectorAll('.edge').forEach(e=>e.classList.toggle('hi', e.dataset.to===k));
+
+  const st = ST[d.st]||ST.ok;
+  document.getElementById('ptag').innerHTML = `<span style="color:${st.c}">${st.g} ${st.label}</span> · ${d.tag}`;
+  document.getElementById('pt').textContent = d.t;
+  document.getElementById('ps').textContent = d.s;
+
+  const dgHtml = d.dg && DRAW[d.dg] ? `<div class="dg">${DRAW[d.dg]()}</div>` : '';
+  const howHtml = (d.how||[]).map(x=>`<li>${x}</li>`).join('');
+  const attHtml = (d.att&&d.att.length)
+    ? `<div class="sec"><h3>pontos de atenção</h3><ul>${d.att.map(x=>`<li style="border-color:${C.yellow}">${x}</li>`).join('')}</ul></div>` : '';
+  const goHtml = (d.go&&d.go.length)
+    ? `<div class="sec"><h3>navegar para blocos relacionados</h3><div class="chips">${d.go.map(g=>`<span class="chip" data-go="${g}">→ ${D[g]?D[g].t:g}</span>`).join('')}</div></div>` : '';
+
+  document.getElementById('pbody').innerHTML = `
+    ${dgHtml}
+    <div class="sec"><h3>o que é</h3><p>${d.what}</p></div>
+    <div class="sec"><h3>por que foi decidido assim (racional)</h3><p>${d.why}</p></div>
+    <div class="sec"><h3>decisões, arquitetura e mecanismos</h3><ul>${howHtml}</ul></div>
+    <div class="sec"><h3>situação atual (2026-12-08)</h3><p>${d.now}</p></div>
+    ${attHtml}
+    ${goHtml}
+  `;
+  document.querySelectorAll('#pbody .chip').forEach(c=>{
+    c.onclick = ()=>openNode(c.dataset.go);
+  });
+  panel.classList.add('open');
+}
+document.getElementById('pclose').onclick = ()=>{
+  panel.classList.remove('open');
+  document.querySelectorAll('.node').forEach(n=>n.classList.remove('sel'));
+  document.querySelectorAll('.edge').forEach(e=>e.classList.remove('hi'));
+};
+vp.onclick = ()=>document.getElementById('pclose').click();
+
+const roadmap = document.getElementById('roadmap');
+const rtree = document.getElementById('rtree');
+const bRoadmap = document.getElementById('bRoadmap');
+
+function renderTree(items, lvl=0){
+  return items.map(it=>{
+    const has = it.kids && it.kids.length>0;
+    const st = ST[it.st]||ST.ok;
+    const openCls = lvl===0 ? 'open' : '';
+    return `<div class="rnode lvl${lvl} ${openCls}">
+      <div class="rrow">
+        <span class="rcaret ${has?'':'empty'}">▶</span>
+        <span class="rdot" style="background:${st.c}" title="${st.label}"></span>
+        <div class="rmain">
+          <div class="rt">${it.t}</div>
+          ${it.s?`<div class="rs">${it.s}</div>`:''}
+          ${it.why?`<div class="rwhy"><b>Por quê:</b> ${it.why}</div>`:''}
+        </div>
+        ${it.ref?`<button class="rgo" data-ref="${it.ref}">ver diagrama</button>`:''}
+      </div>
+      ${has?`<div class="rkids">${renderTree(it.kids,lvl+1)}</div>`:''}
+    </div>`;
+  }).join('');
+}
+rtree.innerHTML = renderTree(TREE);
+
+rtree.addEventListener('click', e=>{
+  const go = e.target.closest('.rgo');
+  if(go){
+    e.stopPropagation();
+    roadmap.classList.remove('open');
+    bRoadmap.textContent = 'roteiro completo';
+    openNode(go.dataset.ref);
+    return;
+  }
+  const row = e.target.closest('.rrow');
+  if(row){ row.parentElement.classList.toggle('open'); }
+});
+document.getElementById('rExpand').onclick = ()=>document.querySelectorAll('#rtree .rnode').forEach(n=>n.classList.add('open'));
+document.getElementById('rCollapse').onclick = ()=>document.querySelectorAll('#rtree .rnode').forEach(n=>n.classList.remove('open'));
+
+bRoadmap.onclick = ()=>{
+  const on = roadmap.classList.toggle('open');
+  bRoadmap.textContent = on ? 'mapa completo' : 'roteiro completo';
+};
+
+buildGraph();
+fit();
+openNode('__hub');
+</script>
+</body>
+</html>

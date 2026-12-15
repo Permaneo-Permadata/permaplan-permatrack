@@ -27,7 +27,7 @@
 | `T4` | Frontend React 19 + Gantt CPM + Planejador IA WBS + Predição SLA | `PDTI-WEB` | `[██████████] 100%` | ✅ Concluído | `apps/web` com Design System `DASHBOARDS`, Dual Theme, DnD, Grid, Gantt CPM, Planejador IA WBS, Predição SLA, `PermaTrack` e layout Notebook-First (`v4.1`). |
 | `T5` | IA Dual-Plane (`Gemini 3.8 Flash` + `Gemini 4 Hydrogen`) + `iaops_comum` | `PDTI-IA` | `[██████████] 100%` | ✅ Concluído | `services/ia-permatrack` com roteamento Dual-Plane (`Orchestrator Carbon/Neon`), guarda `Faithfulness N0`, máscara PII e telemetria `interacoes.jsonl`. |
 | `T6` | Hardening P0 Docker/Nginx + CI/CD + E2E Cross-Platform | `PDTI-OPS` | `[██████████] 100%` | ✅ Concluído | `docker-compose.yml` (`AUTH_MODE=production`, sem portas públicas `8090`/`8080`), Nginx não-root + headers P0, `uv` pinado, job `e2e-full-stack` no CI (`5/5` verde). |
-| `T7` | Aprovação Gate 2, Deploy Produtivo & Cutover `us-east1` | `PDTI-REL` | `[██████████] 100%` | ✅ Concluído | Stack migrada e ativa em **`us-east1`** (`permaplan-web-00004-vdk` `:v4.1`, `permaplan-api-00003-g9m`, `permaplan-ia-00002-9zn`, `permaplan-pg-us`); `southamerica-east1` mantida temporariamente como contingência. |
+| `T7` | Aprovação Gate 2, Deploy Produtivo & Cutover `us-east1` | `PDTI-REL` | `[██████████] 100%` | ✅ Concluído | Stack migrada e ativa em **`us-east1`** (`permaplan-web-00004-vdk` `:v4.1`, `permaplan-api-00003-g9m`, `permaplan-ia-00002-9zn`, `permaplan-pg-us`); recursos legados de `southamerica-east1` removidos. |
 
 ---
 
@@ -64,6 +64,5 @@
 
 ## 5. Ponto de Retomada Literal (Próxima Ação)
 
-- **Onde paramos:** Produção ativa em **`us-east1`** (`https://permaplan-web-l3zofmrjxa-ue.a.run.app`, commit `c37b8c2`, revisão `permaplan-web-00004-vdk` `:v4.1`) com login Google SSO autorizado e CI 5/5 verde.
-- **Pendência opcional de custo:** Os recursos legados em `southamerica-east1` (`permaplan-web`, `permaplan-api`, `permaplan-ia` e Cloud SQL `permaplan-pg`) ainda estão ligados como contingência/fallback.
-- **Próximo passo imediato:** Após validar o uso diário na versão `v4.1` em `us-east1`, decidir pelo desligamento/exclusão dos recursos antigos em `southamerica-east1` para eliminar custo duplicado (e encerrar os daemons locais `:5173/:8080/:8090` se não for mais testar localmente).
+- **Onde paramos:** Produção 100% consolidada em **`us-east1`** (`https://permaplan-web-l3zofmrjxa-ue.a.run.app`, revisão `permaplan-web-00004-vdk` `:v4.1`) com login Google SSO autorizado, CI 5/5 verde e recursos legados de `southamerica-east1` (`permaplan-web`, `permaplan-api`, `permaplan-ia` e `permaplan-pg`) **excluídos**.
+- **Próximo passo imediato:** Operação contínua (Day-2 Ops) ou novas evoluções de produto sobre a `main`.

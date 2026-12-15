@@ -22,6 +22,7 @@ import {
 } from './components/ActionModals';
 import { AdminPanelView } from './components/AdminPanelView';
 import { AdminUsersModal } from './components/AdminUsersModal';
+import { AiEpicPlannerModal } from './components/AiEpicPlannerModal';
 import { CopilotDrawer } from './components/CopilotDrawer';
 import { GridView } from './components/GridView';
 import { KanbanView } from './components/KanbanView';
@@ -66,6 +67,7 @@ export const App: React.FC = () => {
 
   const isAuthenticated = useAppStore((s) => s.isAuthenticated);
   const loadingInitial = useAppStore((s) => s.loadingInitial);
+  const bootstrapError = useAppStore((s) => s.bootstrapError);
   const currentUser = useAppStore((s) => s.currentUser);
   const spaces = useAppStore((s) => s.spaces);
   const activeSpaceKey = useAppStore((s) => s.activeSpaceKey);
@@ -265,8 +267,82 @@ export const App: React.FC = () => {
       <div className="pm-main-col">
         <Topbar />
 
-        {/* ESTADO ISOLADO: CONTA GOOGLE CONECTADA MAS SEM ESPAÇO VINCULADO */}
-        {hasNoDelegatedSpace && !isMainAdmin ? (
+        {/* ESTADO DE ERRO DE CONEXÃO / API (SEM FALLBACK SILENCIOSO) */}
+        {bootstrapError ? (
+          <main
+            className="pm-viewport"
+            style={{ display: 'grid', placeItems: 'center', padding: 24 }}
+          >
+            <div
+              className="pm-card"
+              style={{
+                maxWidth: 520,
+                width: '100%',
+                padding: '30px 32px',
+                textAlign: 'center',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: 14,
+              }}
+            >
+              <div
+                style={{
+                  width: 48,
+                  height: 48,
+                  borderRadius: 12,
+                  background: '#FEE2E2',
+                  border: '1px solid #FECACA',
+                  display: 'grid',
+                  placeItems: 'center',
+                  color: '#B91C1C',
+                  fontWeight: 800,
+                  fontSize: 20,
+                }}
+              >
+                !
+              </div>
+              <h1 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>
+                Não foi possível carregar o Workspace
+              </h1>
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: 13.5,
+                  color: 'var(--muted)',
+                  lineHeight: 1.5,
+                }}
+              >
+                {bootstrapError}
+              </p>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 10,
+                  marginTop: 6,
+                }}
+              >
+                <button
+                  type="button"
+                  className="pm-btn"
+                  onClick={() => setLoginModalOpen(true)}
+                >
+                  Trocar Conta
+                </button>
+                <button
+                  type="button"
+                  className="pm-btn pm-btn-primary"
+                  onClick={() => bootstrap()}
+                >
+                  <RefreshCw size={14} />
+                  <span>Tentar Novamente</span>
+                </button>
+              </div>
+            </div>
+          </main>
+        ) : hasNoDelegatedSpace && !isMainAdmin ? (
           <main
             className="pm-viewport"
             style={{ display: 'grid', placeItems: 'center', padding: 24 }}
@@ -435,6 +511,7 @@ export const App: React.FC = () => {
       {/* Drawers e Modais Globais */}
       <TicketDrawer />
       <CopilotDrawer />
+      <AiEpicPlannerModal />
       <SpacePermissionsModal />
       <CreateSpaceModal />
       <AdminUsersModal />

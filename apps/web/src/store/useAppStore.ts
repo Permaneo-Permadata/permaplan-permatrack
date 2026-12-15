@@ -3,6 +3,7 @@ import {
   api,
   ApiError,
   getApiUserId,
+  setApiAuthMode,
   setApiAuthToken,
   setApiUserId,
 } from '../api/client';
@@ -77,9 +78,23 @@ const EMPTY_OVERVIEW: OverviewResponse = {
   widget_order: ['kpis_7d', 'donuts_row', 'sla_health', 'hours_allocation'],
 };
 
+const EMPTY_USER: User = {
+  id: '',
+  name: 'Usuário',
+  email: '',
+  initials: '—',
+  area: 'Geral',
+  role: 'viewer',
+  active: true,
+  is_main_admin: false,
+};
+
+const isOfflineDemoEnv = import.meta.env.VITE_OFFLINE_DEMO === 'true';
+
 interface AppState {
   theme: 'dark' | 'light';
   isOfflineFallback: boolean;
+  bootstrapError: string | null;
   sseConnected: boolean;
   lastSsePulse: number;
   loadingInitial: boolean;
@@ -115,6 +130,7 @@ interface AppState {
   createModalPrefill: CreateModalPrefill | null;
   pendingBlocked: PendingBlockedTransition | null;
   isCopilotOpen: boolean;
+  isAiEpicModalOpen: boolean;
   isAdminModalOpen: boolean;
   isSpacePermissionsModalOpen: boolean;
   isCreateSpaceModalOpen: boolean;
@@ -186,6 +202,7 @@ interface AppState {
   openCreateModal: (prefill?: CreateModalPrefill) => void;
   closeCreateModal: () => void;
   setCopilotOpen: (open: boolean) => void;
+  setAiEpicModalOpen: (open: boolean) => void;
   setAdminModalOpen: (open: boolean) => void;
   setSpacePermissionsModalOpen: (open: boolean) => void;
   setCreateSpaceModalOpen: (open: boolean) => void;
@@ -272,6 +289,7 @@ const envGoogleClientId =
 export const useAppStore = create<AppState>((set, get) => ({
   theme: initialTheme,
   isOfflineFallback: false,
+  bootstrapError: null,
   sseConnected: false,
   lastSsePulse: 0,
   loadingInitial: true,
@@ -281,26 +299,28 @@ export const useAppStore = create<AppState>((set, get) => ({
   authMode: 'development',
 
   currentUserId: getApiUserId(),
-  currentUser: FALLBACK_USERS[0],
-  usersDirectory: FALLBACK_USERS,
+  currentUser: isOfflineDemoEnv ? FALLBACK_USERS[0] : EMPTY_USER,
+  usersDirectory: isOfflineDemoEnv ? FALLBACK_USERS : [],
 
-  spaces: FALLBACK_SPACES,
+  spaces: isOfflineDemoEnv ? FALLBACK_SPACES : [],
   activeSpaceKey: localStorage.getItem('permaplan_space') || 'PDTI',
   schema: {
-    space: FALLBACK_SPACES[0],
-    my_role: 'main_admin',
-    statuses: FALLBACK_STATUSES,
-    priorities: FALLBACK_PRIORITIES,
-    custom_fields: FALLBACK_CUSTOM_FIELDS,
+    space: isOfflineDemoEnv
+      ? FALLBACK_SPACES[0]
+      : { id: '', key: '', name: '' },
+    my_role: isOfflineDemoEnv ? 'main_admin' : 'user',
+    statuses: isOfflineDemoEnv ? FALLBACK_STATUSES : [],
+    priorities: isOfflineDemoEnv ? FALLBACK_PRIORITIES : [],
+    custom_fields: isOfflineDemoEnv ? FALLBACK_CUSTOM_FIELDS : [],
   },
 
-  flatItems: FALLBACK_FLAT_ITEMS,
-  treeItems: buildTreeFromFlat(FALLBACK_FLAT_ITEMS),
-  totalCount: FALLBACK_FLAT_ITEMS.length,
-  totalRollupHours: 38.0,
+  flatItems: isOfflineDemoEnv ? FALLBACK_FLAT_ITEMS : [],
+  treeItems: isOfflineDemoEnv ? buildTreeFromFlat(FALLBACK_FLAT_ITEMS) : [],
+  totalCount: isOfflineDemoEnv ? FALLBACK_FLAT_ITEMS.length : 0,
+  totalRollupHours: isOfflineDemoEnv ? 38.0 : 0,
 
-  overview: FALLBACK_OVERVIEW,
-  worklogs: FALLBACK_WORKLOGS,
+  overview: isOfflineDemoEnv ? FALLBACK_OVERVIEW : EMPTY_OVERVIEW,
+  worklogs: isOfflineDemoEnv ? FALLBACK_WORKLOGS : [],
 
   activeView: 'overview',
   globalSearch: '',
@@ -313,6 +333,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   createModalPrefill: null,
   pendingBlocked: null,
   isCopilotOpen: false,
+  isAiEpicModalOpen: false,
   isAdminModalOpen: false,
   isSpacePermissionsModalOpen: false,
   isCreateSpaceModalOpen: false,
@@ -365,12 +386,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       return;
     }
 
-    set({ loadingInitial: true });
+    set({ loadingInitial: true, bootstrapError: null });
     try {
       const [meRes, spaces] = await Promise.all([api.getMe(), api.getSpaces()]);
       const resolvedClientId =
         meRes.google_client_id ?? get().googleClientId ?? envGoogleClientId;
       const resolvedAuthMode = meRes.auth_mode || get().authMode || 'development';
+      setApiAuthMode(resolvedAuthMode);
 
       // Isolamento Multi-Espaço: se spaces === [], NÃO exibir fallback nem vazar dados!
       if (spaces.length === 0) {
@@ -430,7 +452,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         usersDirectory:
           meRes.users_directory && meRes.users_directory.length > 0
             ? meRes.users_directory
-            : FALLBACK_USERS,
+            : [meRes.user],
         spaces,
         activeSpaceKey: activeKey,
         schema,
@@ -445,30 +467,68 @@ export const useAppStore = create<AppState>((set, get) => ({
         worklogs: wlRes.worklogs,
       });
     } catch (err) {
-      if (err instanceof ApiError) {
-        if (err.status === 401) {
-          set({
-            loadingInitial: false,
-            isAuthenticated: false,
-            spaces: [],
-            flatItems: [],
-            treeItems: [],
-            totalCount: 0,
-            totalRollupHours: 0,
-          });
-          return;
-        }
-        set({ loadingInitial: false });
-        get().pushToast(`API: ${err.message}`, 'error');
+      if (err instanceof ApiError && err.status === 401) {
+        set({
+          isOfflineFallback: false,
+          bootstrapError: null,
+          loadingInitial: false,
+          isAuthenticated: false,
+          spaces: [],
+          flatItems: [],
+          treeItems: [],
+          totalCount: 0,
+          totalRollupHours: 0,
+          worklogs: [],
+          overview: EMPTY_OVERVIEW,
+        });
         return;
       }
-      // Network offline fallback for standalone preview
+
+      if (!(err instanceof ApiError) && isOfflineDemoEnv) {
+        // Explicit offline demo mode only when VITE_OFFLINE_DEMO === 'true'
+        set({
+          isOfflineFallback: true,
+          bootstrapError: null,
+          loadingInitial: false,
+          isAuthenticated: true,
+          currentUser: FALLBACK_USERS[0],
+          currentUserId: FALLBACK_USERS[0].id,
+          usersDirectory: FALLBACK_USERS,
+          spaces: FALLBACK_SPACES,
+          schema: {
+            space: FALLBACK_SPACES[0],
+            my_role: 'main_admin',
+            statuses: FALLBACK_STATUSES,
+            priorities: FALLBACK_PRIORITIES,
+            custom_fields: FALLBACK_CUSTOM_FIELDS,
+          },
+          flatItems: FALLBACK_FLAT_ITEMS,
+          treeItems: buildTreeFromFlat(FALLBACK_FLAT_ITEMS),
+          totalCount: FALLBACK_FLAT_ITEMS.length,
+          totalRollupHours: 38.0,
+          overview: FALLBACK_OVERVIEW,
+          worklogs: FALLBACK_WORKLOGS,
+        });
+        return;
+      }
+
+      const errMsg =
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível conectar ao servidor PermaPlan.';
       set({
-        isOfflineFallback: true,
+        isOfflineFallback: false,
         loadingInitial: false,
-        isAuthenticated: true,
-        treeItems: buildTreeFromFlat(get().flatItems),
+        bootstrapError: errMsg,
+        spaces: [],
+        flatItems: [],
+        treeItems: [],
+        totalCount: 0,
+        totalRollupHours: 0,
+        overview: EMPTY_OVERVIEW,
+        worklogs: [],
       });
+      get().pushToast(`Erro ao carregar workspace: ${errMsg}`, 'error');
     }
   },
 
@@ -811,6 +871,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   openCreateModal: (prefill) => set({ createModalPrefill: prefill || {} }),
   closeCreateModal: () => set({ createModalPrefill: null }),
   setCopilotOpen: (open) => set({ isCopilotOpen: open }),
+  setAiEpicModalOpen: (open) => set({ isAiEpicModalOpen: open }),
   setAdminModalOpen: (open) => set({ isAdminModalOpen: open }),
   setSpacePermissionsModalOpen: (open) =>
     set({ isSpacePermissionsModalOpen: open }),

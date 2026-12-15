@@ -296,6 +296,50 @@ export interface CopilotResponse {
   latency_ms: number;
 }
 
+export interface AiPlannedTask {
+  title: string;
+  description?: string;
+  item_type?: ItemType;
+  estimated_hours: number;
+  priority: Priority;
+  suggested_assignee_id?: string;
+  suggested_assignee_name?: string;
+  area?: string;
+  start_date?: string;
+  due_date?: string;
+}
+
+export interface AiPlanEpicRequest {
+  title: string;
+  objective: string;
+}
+
+export interface AiPlanEpicResponse {
+  epic: {
+    title: string;
+    description?: string;
+    priority?: Priority;
+    estimated_hours?: number;
+    area?: string;
+    start_date?: string;
+    due_date?: string;
+  };
+  tasks: AiPlannedTask[];
+  model?: string;
+  latency_ms?: number;
+}
+
+export interface GanttCascadeRequest {
+  item_id: string;
+  start_date: string;
+  due_date: string;
+}
+
+export interface GanttCascadeResponse {
+  updated_items?: WorkItem[];
+  cascaded_count?: number;
+}
+
 export type ViewMode =
   | 'overview'
   | 'kanban'

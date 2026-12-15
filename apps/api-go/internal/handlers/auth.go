@@ -146,7 +146,7 @@ func (a *API) authenticateRequest(r *http.Request) (*models.User, error) {
 		return u, nil
 	}
 
-	if qTok := strings.TrimSpace(r.URL.Query().Get("token")); qTok != "" && r.URL.Path == "/api/events" {
+	if qTok := strings.TrimSpace(r.URL.Query().Get("token")); qTok != "" && r.URL.Path == "/api/events" && a.authMode != "production" {
 		u, err := a.store.GetUserBySession(ctx, qTok, now)
 		if err != nil || !u.Active {
 			return nil, errors.New("token SSE inválido")
@@ -266,6 +266,7 @@ func (a *API) requireSpaceRole(minSpaceRole string, next http.HandlerFunc) http.
 }
 
 func (a *API) issueSessionResponse(w http.ResponseWriter, r *http.Request, u *models.User) {
+	_, _ = a.store.DeleteExpiredSessions(r.Context(), a.nowFn())
 	token := generateSessionToken()
 	expires := a.nowFn().Add(24 * time.Hour)
 	if err := a.store.CreateSession(r.Context(), token, u.ID, expires); err != nil {
@@ -291,6 +292,11 @@ func (a *API) issueSessionResponse(w http.ResponseWriter, r *http.Request, u *mo
 }
 
 func (a *API) verifyGoogleIDToken(ctx context.Context, credential string) (email string, name string, status int, err error) {
+	expectedClientID := a.getGoogleClientID()
+	if a.authMode == "production" && expectedClientID == "" {
+		return "", "", http.StatusServiceUnavailable, errors.New("GOOGLE_CLIENT_ID não configurado em produção")
+	}
+
 	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
@@ -337,7 +343,7 @@ func (a *API) verifyGoogleIDToken(ctx context.Context, credential string) (email
 		return "", "", http.StatusUnauthorized, errors.New("e-mail Google não verificado")
 	}
 
-	if expectedClientID := a.getGoogleClientID(); expectedClientID != "" {
+	if expectedClientID != "" || a.authMode == "production" {
 		aud, _ := payload["aud"].(string)
 		if strings.TrimSpace(aud) != expectedClientID {
 			return "", "", http.StatusUnauthorized, errors.New("Client ID (aud) do token Google não corresponde a esta aplicação")
@@ -349,6 +355,7 @@ func (a *API) verifyGoogleIDToken(ctx context.Context, credential string) (email
 }
 
 func (a *API) handleGoogleAuth(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
 	var req struct {
 		Credential string `json:"credential"`
 		Email      string `json:"email"`
@@ -413,6 +420,7 @@ func (a *API) handleGoogleAuth(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleLogin(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
 	var req struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`

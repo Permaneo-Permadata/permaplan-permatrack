@@ -86,18 +86,18 @@ PERMANEO_USERS: Tuple[PermaneoUserRef, ...] = (
         jira_account_ids=("712020:ebbb08a0-79d7-44fa-89af-a5c0f64ac896",),
     ),
     PermaneoUserRef(
-        user_id="usr_cb",
-        name="Claudio Brum",
-        email="claudio.brum@grupopermaneo.com.br",
-        area="Dados & IA",
-        jira_account_ids=("712020:85452a39-82a9-4fee-b2dd-cc441c77543a",),
-    ),
-    PermaneoUserRef(
         user_id="usr_gp",
         name="Guilherme Pandur",
         email="guilherme.pandur@grupopermaneo.com.br",
         area="Governança Dados",
         jira_account_ids=("712020:530e68a4-17a4-4e34-a3e4-5b9dfbc5132d",),
+    ),
+    PermaneoUserRef(
+        user_id="usr_cb",
+        name="Claudio Brum",
+        email="claudio.brum@grupopermaneo.com.br",
+        area="Dados & IA",
+        jira_account_ids=("712020:85452a39-82a9-4fee-b2dd-cc441c77543a",),
     ),
     PermaneoUserRef(
         user_id="usr_vn",
@@ -114,17 +114,87 @@ PERMANEO_USERS: Tuple[PermaneoUserRef, ...] = (
         jira_account_ids=("712020:35a98456-1a9d-4586-b96b-3f3253717ab0",),
     ),
     PermaneoUserRef(
+        user_id="usr_ls",
+        name="Lucas Pedroso da Silva",
+        email="lucas.silva@grupopermaneo.com.br",
+        area="Dados & IA",
+        jira_account_ids=(),
+    ),
+    PermaneoUserRef(
         user_id="usr_ip",
         name="Isabela Portella",
         email="isabela.portella@grupopermaneo.com.br",
-        area="Sistemas",
+        area="Dados & IA",
         jira_account_ids=("712020:dcd37687-3fa6-4d4f-b4de-dfd2abd4cad1",),
     ),
     PermaneoUserRef(
         user_id="usr_yr",
-        name="Yuri",
-        email="yuri@grupopermaneo.com.br",
-        area="Permatech",
+        name="Yuri Nogueira",
+        email="yuri.nogueira@grupopermaneo.com.br",
+        area="Dados & IA",
+        jira_account_ids=(),
+    ),
+    PermaneoUserRef(
+        user_id="usr_vw",
+        name="Victoria Vasconcelos",
+        email="victoria.vasconcelos@grupopermaneo.com.br",
+        area="Comercial",
+        jira_account_ids=(),
+    ),
+    PermaneoUserRef(
+        user_id="usr_land",
+        name="Larissa Andrade",
+        email="larissa.andrade@grupopermaneo.com.br",
+        area="Comercial",
+        jira_account_ids=(),
+    ),
+    PermaneoUserRef(
+        user_id="usr_lm",
+        name="Larissa Moura",
+        email="larissa.moura@grupopermaneo.com.br",
+        area="Compras",
+        jira_account_ids=(),
+    ),
+    PermaneoUserRef(
+        user_id="usr_vm",
+        name="Vinicius Mocelin",
+        email="vinicius.mocelin@grupopermaneo.com.br",
+        area="Compras",
+        jira_account_ids=(),
+    ),
+    PermaneoUserRef(
+        user_id="usr_fs",
+        name="Felipe Sousa",
+        email="felipe.sousa@grupopermaneo.com.br",
+        area="GPP",
+        jira_account_ids=(),
+    ),
+    PermaneoUserRef(
+        user_id="usr_fb",
+        name="Fernando Braga",
+        email="fernando.braga@grupopermaneo.com.br",
+        area="GPP",
+        jira_account_ids=(),
+    ),
+    PermaneoUserRef(
+        user_id="usr_ms",
+        name="Myllena Silva",
+        email="myllena.silva@grupopermaneo.com.br",
+        area="CRM",
+        jira_account_ids=(),
+    ),
+    PermaneoUserRef(
+        user_id="usr_cm",
+        name="Caroline Macedo",
+        email="caroline.macedo@grupopermaneo.com.br",
+        area="CRM",
+        jira_account_ids=(),
+    ),
+    PermaneoUserRef(
+        user_id="usr_ra",
+        name="Raquel Albergaria",
+        email="raquel.albergaria@grupopermaneo.com.br",
+        area="CRM",
         jira_account_ids=(),
     ),
 )
@@ -617,6 +687,7 @@ def fetch_live_jira_issues(
     email: Optional[str] = None,
     api_token: Optional[str] = None,
     max_per_page: int = 100,
+    since_days: Optional[int] = None,
     http_client: Optional[httpx.Client] = None,
 ) -> List[Dict[str, Any]]:
     """Consulta paginada na API REST v3 (`/rest/api/3/search/jql`) para `PDTI`, `PLI` e `PTI`."""
@@ -629,7 +700,10 @@ def fetch_live_jira_issues(
 
     clean_projects = [p.strip().upper() for p in projects if p and p.strip()]
     quoted_projects = ", ".join(f'"{p}"' for p in clean_projects)
-    jql = f"project in ({quoted_projects}) ORDER BY created ASC"
+    if since_days is not None and since_days > 0:
+        jql = f"project in ({quoted_projects}) AND updated >= -{since_days}d ORDER BY updated DESC"
+    else:
+        jql = f"project in ({quoted_projects}) ORDER BY created ASC"
 
     fields = [
         "key",
@@ -821,6 +895,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help="Ignora épicos de template/governança do PLI (PLI-1144 e PLI-894).",
     )
     parser.add_argument(
+        "--since-days",
+        type=int,
+        default=None,
+        help="Filtro incremental JQL para --live-jira (`updated >= -Nd`).",
+    )
+    parser.add_argument(
         "--output-json",
         type=str,
         default=None,
@@ -832,8 +912,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     default_sample = Path(__file__).resolve().parent / "fixtures" / "jira_snapshot_sample.json"
     if args.live_jira:
         projects = [p.strip() for p in args.projects.split(",") if p.strip()]
-        raw_issues = fetch_live_jira_issues(projects=projects)
-        source_label = f"live-jira ({','.join(projects)})"
+        raw_issues = fetch_live_jira_issues(projects=projects, since_days=args.since_days)
+        source_label = f"live-jira ({','.join(projects)})" + (
+            f" since -{args.since_days}d" if args.since_days else ""
+        )
     else:
         snapshot_file = Path(args.from_snapshot) if args.from_snapshot else default_sample
         if not snapshot_file.exists():

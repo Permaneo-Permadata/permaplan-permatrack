@@ -520,3 +520,114 @@ func BuildTreeAndRollup(rawItems []*models.WorkItem, statusBehaviors map[string]
 
 	return flatOut, roots, Round1(totalHours)
 }
+
+type GanttCascadeUpdate struct {
+	ItemID    string `json:"item_id"`
+	Code      string `json:"code"`
+	StartDate string `json:"start_date"`
+	DueDate   string `json:"due_date"`
+}
+
+// CascadeGanttDates deterministically shifts dependent items (Finish-to-Start) when rootID's dates move,
+// preserving each dependent item's original duration in days and guarding against dependency cycles.
+func CascadeGanttDates(items []*models.WorkItem, rootID, newStart, newDue string) []GanttCascadeUpdate {
+	if len(items) == 0 || rootID == "" {
+		return nil
+	}
+	byID := make(map[string]*models.WorkItem, len(items))
+	byCode := make(map[string]*models.WorkItem, len(items))
+	copies := make([]*models.WorkItem, len(items))
+	for i, it := range items {
+		cp := *it
+		copies[i] = &cp
+		byID[cp.ID] = &cp
+		if cp.Code != "" {
+			byCode[cp.Code] = &cp
+		}
+	}
+
+	root, ok := byID[rootID]
+	if !ok {
+		root, ok = byCode[rootID]
+	}
+	if !ok {
+		return nil
+	}
+	if newStart != "" {
+		root.StartDate = newStart
+	}
+	if newDue != "" {
+		root.DueDate = newDue
+	}
+
+	dependents := make(map[string][]*models.WorkItem)
+	for _, it := range copies {
+		for _, depRef := range it.Dependencies {
+			if pred, exists := byID[depRef]; exists {
+				dependents[pred.ID] = append(dependents[pred.ID], it)
+			} else if pred, exists := byCode[depRef]; exists {
+				dependents[pred.ID] = append(dependents[pred.ID], it)
+			}
+		}
+	}
+
+	parseDate := func(s string) (time.Time, bool) {
+		if s == "" {
+			return time.Time{}, false
+		}
+		t, err := time.Parse("2006-01-02", s)
+		if err != nil {
+			return time.Time{}, false
+		}
+		return t, true
+	}
+
+	updates := make([]GanttCascadeUpdate, 0)
+	visited := map[string]bool{root.ID: true}
+	queue := []*models.WorkItem{root}
+
+	for len(queue) > 0 {
+		pred := queue[0]
+		queue = queue[1:]
+
+		predEndStr := pred.DueDate
+		if predEndStr == "" {
+			predEndStr = pred.StartDate
+		}
+		predEnd, ok := parseDate(predEndStr)
+		if !ok {
+			continue
+		}
+		minStart := predEnd.AddDate(0, 0, 1)
+
+		for _, dep := range dependents[pred.ID] {
+			if visited[dep.ID] {
+				continue
+			}
+			curStart, hasStart := parseDate(dep.StartDate)
+			curDue, hasDue := parseDate(dep.DueDate)
+			durDays := 1
+			if hasStart && hasDue && !curDue.Before(curStart) {
+				durDays = int(curDue.Sub(curStart).Hours() / 24)
+			}
+
+			if !hasStart || curStart.Before(minStart) {
+				dep.StartDate = minStart.Format("2006-01-02")
+				if hasDue || dep.DueDate == "" {
+					dep.DueDate = minStart.AddDate(0, 0, durDays).Format("2006-01-02")
+				}
+				updates = append(updates, GanttCascadeUpdate{
+					ItemID:    dep.ID,
+					Code:      dep.Code,
+					StartDate: dep.StartDate,
+					DueDate:   dep.DueDate,
+				})
+				visited[dep.ID] = true
+				queue = append(queue, dep)
+			}
+		}
+	}
+
+	return updates
+}
+

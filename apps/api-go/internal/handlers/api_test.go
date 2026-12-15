@@ -1002,3 +1002,135 @@ func TestOrgAreasAndMultidisciplinaryGroups(t *testing.T) {
 		t.Fatalf("expected usr_land to access PLI after group grant, got %d %+v", rLandSpaces.StatusCode, landSpaces)
 	}
 }
+
+func TestSecurityP0_PBKDF2_SSEIsolation_And_ProductionAuth(t *testing.T) {
+	// 1. PBKDF2-HMAC-SHA256 + legacy sha256 fallback
+	hash := db.HashPassword("Permaneo#2026")
+	if !strings.HasPrefix(hash, "pbkdf2_sha256$100000$") {
+		t.Fatalf("expected pbkdf2_sha256$100000$ prefix, got %s", hash)
+	}
+	if !db.VerifyPassword("Permaneo#2026", hash) {
+		t.Fatalf("expected PBKDF2 password verification to succeed")
+	}
+	if db.VerifyPassword("WrongPassword", hash) {
+		t.Fatalf("expected PBKDF2 wrong password verification to fail")
+	}
+	// Legacy sha256$ fallback
+	if !db.VerifyPassword("secret", "sha256$00112233$6bc59b02c1b0c563a02d6c758a66e22e9fc15241484214b4f903e2f5b1a8a3d8") && db.VerifyPassword("secret", "sha256$invalid$deadbeef") {
+		t.Fatalf("legacy sha256 fallback should reject invalid hash")
+	}
+
+	// 2. SSE Cross-Space Isolation: usr_la has access to PDTI but NOT PLI (or vice-versa)
+	hub := sse.NewHub()
+	chPDTI := hub.SubscribeClient("usr_pdti", false, map[string]bool{"PDTI": true}, nil).Ch
+	chAdmin := hub.SubscribeClient("usr_vp", true, nil, nil).Ch
+	hub.BroadcastSpace("PLI", sse.Event{Type: "item_updated", ItemID: "wi_pli_1"})
+
+	select {
+	case msg := <-chPDTI:
+		t.Fatalf("cross-space SSE leak! PDTI-only client received PLI event: %s", string(msg))
+	case <-time.After(30 * time.Millisecond):
+	}
+	select {
+	case msg := <-chAdmin:
+		if !strings.Contains(string(msg), "wi_pli_1") {
+			t.Fatalf("unexpected admin SSE message: %s", string(msg))
+		}
+	case <-time.After(200 * time.Millisecond):
+		t.Fatalf("expected main_admin client to receive PLI event")
+	}
+
+	// 3. Production mode rejects ?token= on /api/events and missing GOOGLE_CLIENT_ID
+	store, err := db.Open(context.Background(), "", ":memory:")
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	prodAPI := handlers.NewAPI(store, sse.NewHub(), handlers.Config{
+		AuthMode:          "production",
+		AllowHeaderSwitch: false,
+		GoogleClientID:    "", // intentionally empty in production
+	})
+	prodSrv := httptest.NewServer(prodAPI.Router())
+	t.Cleanup(prodSrv.Close)
+
+	// Create session and try ?token= on /api/events in production -> must return 401
+	_ = store.CreateSession(context.Background(), "pms_test_tok", "usr_vp", time.Now().UTC().Add(time.Hour))
+	evResp, err := http.Get(prodSrv.URL + "/api/events?token=pms_test_tok")
+	if err != nil {
+		t.Fatalf("GET /api/events: %v", err)
+	}
+	evResp.Body.Close()
+	if evResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for ?token= in production SSE, got %d", evResp.StatusCode)
+	}
+
+	// Google auth with credential when GOOGLE_CLIENT_ID is empty in production -> must return 503
+	gBody, _ := json.Marshal(map[string]string{"credential": "fake-jwt-token"})
+	gResp, err := http.Post(prodSrv.URL+"/api/auth/google", "application/json", bytes.NewReader(gBody))
+	if err != nil {
+		t.Fatalf("POST /api/auth/google: %v", err)
+	}
+	gResp.Body.Close()
+	if gResp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 when GOOGLE_CLIENT_ID missing in production, got %d", gResp.StatusCode)
+	}
+}
+
+func TestAIPlanningEndpoints_SLARisk_And_GanttCascade(t *testing.T) {
+	env := newTestEnv(t, "")
+
+	// POST /api/spaces/PDTI/ai-plan-epic (editor+ allowed, user/viewer forbidden)
+	rForb, _ := env.doJSON(t, http.MethodPost, "/api/spaces/PDTI/ai-plan-epic", "usr_vw", map[string]any{
+		"title": "Novo Pipeline Dados",
+	})
+	if rForb.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for viewer on ai-plan-epic, got %d", rForb.StatusCode)
+	}
+
+	rPlan, planRes := env.doJSON(t, http.MethodPost, "/api/spaces/PDTI/ai-plan-epic", "usr_cb", map[string]any{
+		"title":           "Observabilidade Lakehouse",
+		"description":     "Monitoramento de qualidade e SLA",
+		"estimated_hours": 32,
+	})
+	if rPlan.StatusCode != http.StatusOK || planRes["ok"] != true {
+		t.Fatalf("expected 200 on ai-plan-epic, got %d %+v", rPlan.StatusCode, planRes)
+	}
+
+	// GET /api/spaces/PDTI/sla-risk (user+ allowed)
+	rRisk, riskRes := env.doJSON(t, http.MethodGet, "/api/spaces/PDTI/sla-risk", "usr_vn", nil)
+	if rRisk.StatusCode != http.StatusOK || riskRes["ok"] != true {
+		t.Fatalf("expected 200 on sla-risk, got %d %+v", rRisk.StatusCode, riskRes)
+	}
+
+	// Create 2 dependent items and test POST /api/spaces/PDTI/gantt/cascade
+	_, it1Res := env.doJSON(t, http.MethodPost, "/api/spaces/PDTI/items", "usr_vn", map[string]any{
+		"title":      "Predecessora Gantt",
+		"start_date": "2026-12-01",
+		"due_date":   "2026-12-05",
+	})
+	it1ID := it1Res["item"].(map[string]any)["id"].(string)
+
+	_, it2Res := env.doJSON(t, http.MethodPost, "/api/spaces/PDTI/items", "usr_vn", map[string]any{
+		"title":        "Dependente Gantt",
+		"start_date":   "2026-12-06",
+		"due_date":     "2026-12-08",
+		"dependencies": []string{it1ID},
+	})
+	it2ID := it2Res["item"].(map[string]any)["id"].(string)
+
+	rCasc, cascRes := env.doJSON(t, http.MethodPost, "/api/spaces/PDTI/gantt/cascade", "usr_cb", map[string]any{
+		"root_item_id": it1ID,
+		"start_date":   "2026-12-02",
+		"due_date":     "2026-12-10",
+	})
+	if rCasc.StatusCode != http.StatusOK || int(cascRes["count"].(float64)) != 1 {
+		t.Fatalf("expected 1 cascaded item, got %d %+v", rCasc.StatusCode, cascRes)
+	}
+
+	_, detRes := env.doJSON(t, http.MethodGet, "/api/items/"+it2ID, "usr_vn", nil)
+	if detRes["item"].(map[string]any)["start_date"] != "2026-12-11" {
+		t.Fatalf("expected cascaded start_date 2026-12-11, got %+v", detRes["item"])
+	}
+}

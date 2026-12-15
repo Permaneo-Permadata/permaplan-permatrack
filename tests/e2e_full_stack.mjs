@@ -75,8 +75,27 @@ const tmpDbDir = path.join(ROOT, 'tests', '.tmp_e2e');
 fs.rmSync(tmpDbDir, { recursive: true, force: true });
 fs.mkdirSync(tmpDbDir, { recursive: true });
 
-const pyExe = path.join(ROOT, 'services', 'ia-permatrack', '.venv', 'Scripts', 'python.exe');
-const goExe = path.join(ROOT, 'apps', 'api-go', 'bin', 'permaplan-api.exe');
+const isWin = process.platform === 'win32';
+
+function resolvePythonBin() {
+  if (process.env.IA_PYTHON_BIN) return process.env.IA_PYTHON_BIN;
+  const venvBin = isWin
+    ? path.join(ROOT, 'services', 'ia-permatrack', '.venv', 'Scripts', 'python.exe')
+    : path.join(ROOT, 'services', 'ia-permatrack', '.venv', 'bin', 'python');
+  if (fs.existsSync(venvBin)) return venvBin;
+  return isWin ? 'python' : 'python3';
+}
+
+function resolveGoBin() {
+  if (process.env.PERMAPLAN_API_BIN) return process.env.PERMAPLAN_API_BIN;
+  const binName = isWin ? 'permaplan-api.exe' : 'permaplan-api';
+  const localBin = path.join(ROOT, 'apps', 'api-go', 'bin', binName);
+  if (fs.existsSync(localBin)) return localBin;
+  throw new Error(`Binary not found: ${localBin}. Build apps/api-go or set PERMAPLAN_API_BIN.`);
+}
+
+const pyExe = resolvePythonBin();
+const goExe = resolveGoBin();
 
 const iaProc = spawn(
   pyExe,
@@ -517,9 +536,14 @@ try {
 
   console.log('\n🎉 HOMOLOGAÇÃO E2E V2 COMPLETA: 10/10 SUÍTES INTEGRADAS APROVADAS COM ZERO DESVIOS!');
 } finally {
-  iaProc.kill();
-  goProc.kill();
-  try { execSync(`taskkill /PID ${iaProc.pid} /T /F`, { stdio: 'ignore' }); } catch {}
-  try { execSync(`taskkill /PID ${goProc.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  iaProc.kill('SIGTERM');
+  goProc.kill('SIGTERM');
+  if (isWin) {
+    try { execSync(`taskkill /PID ${iaProc.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+    try { execSync(`taskkill /PID ${goProc.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  } else {
+    try { iaProc.kill('SIGKILL'); } catch {}
+    try { goProc.kill('SIGKILL'); } catch {}
+  }
   fs.rmSync(tmpDbDir, { recursive: true, force: true });
 }

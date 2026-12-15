@@ -25,12 +25,16 @@ services:
       dockerfile: deploy/Dockerfile.ia-permatrack
     container_name: permaplan-ia
     restart: unless-stopped
-    ports:
-      - "8090:8090"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/v1/health')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     environment:
       PORT: 8090
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-4-hydrogen}
       OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-ia-permatrack}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     networks:
@@ -45,19 +49,19 @@ services:
     container_name: permaplan-api
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     depends_on:
       permaplan-db:
         condition: service_healthy
       permaplan-ia:
-        condition: service_started
+        condition: service_healthy
     environment:
       PORT: 8080
       LOG_LEVEL: ${LOG_LEVEL:-info}
       DATABASE_URL: postgres://${POSTGRES_USER:-permaplan}:${POSTGRES_PASSWORD:-CHANGE_ME_DB_PASSWORD}@permaplan-db:5432/${POSTGRES_DB:-permaplan}?sslmode=disable
       IA_SERVICE_URL: http://permaplan-ia:8090
-      AUTH_MODE: ${AUTH_MODE:-development}
-      AUTH_ALLOW_HEADER_SWITCH: ${AUTH_ALLOW_HEADER_SWITCH:-true}
+      AUTH_MODE: ${AUTH_MODE:-production}
+      AUTH_ALLOW_HEADER_SWITCH: ${AUTH_ALLOW_HEADER_SWITCH:-false}
       SESSION_SECRET: ${SESSION_SECRET:-CHANGE_ME_SESSION_SECRET_MIN_32_CHARS}
       GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
       GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
@@ -79,7 +83,7 @@ services:
     container_name: permaplan-web
     restart: unless-stopped
     ports:
-      - "4174:80"
+      - "4174:8080"
     depends_on:
       permaplan-api:
         condition: service_healthy

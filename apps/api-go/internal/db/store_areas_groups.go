@@ -105,10 +105,6 @@ func (s *Store) ensureAreasAndGroups(ctx context.Context, nowStr string) error {
 }
 
 func (s *Store) ListOrgAreas(ctx context.Context) ([]models.OrgArea, error) {
-	// Ensure any newly set user.area is reflected in org_areas
-	nowStr := formatTimeUTC(time.Now().UTC())
-	_ = s.ensureAreasAndGroups(ctx, nowStr)
-
 	q := `
 		SELECT a.id, a.name, a.description, a.color, a.created_at, a.updated_at,
 		       COALESCE(cnt.total, 0) AS member_count
@@ -357,9 +353,6 @@ func (s *Store) AssignUsersToArea(ctx context.Context, actor *models.User, areaI
 // ============================================================================
 
 func (s *Store) ListOrgGroups(ctx context.Context) ([]models.OrgGroup, error) {
-	nowStr := formatTimeUTC(time.Now().UTC())
-	_ = s.ensureAreasAndGroups(ctx, nowStr)
-
 	gRows, err := s.db.QueryContext(ctx, `
 		SELECT id, name, slug, description, color, created_by, created_at, updated_at
 		FROM org_groups

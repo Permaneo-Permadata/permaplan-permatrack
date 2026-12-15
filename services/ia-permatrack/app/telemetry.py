@@ -10,11 +10,14 @@ import hashlib
 import json
 import logging
 import os
+import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional
 
+import httpx
 from pydantic import BaseModel, Field
 
 from .guardrails import mask_pii
@@ -268,3 +271,113 @@ class TelemetryWriter:
         self._append_jsonl(self.feedback_path, row)
         self.export_row_to_bigquery("feedback", row)
         return record
+
+
+def build_otel_span_payload(
+    *,
+    name: str,
+    trace_id: Optional[str] = None,
+    span_id: Optional[str] = None,
+    start_time_unix_nano: int,
+    end_time_unix_nano: int,
+    attributes: Optional[Dict[str, Any]] = None,
+    status_code: int = 1,
+) -> Dict[str, Any]:
+    """Constrói payload OTLP/JSON compatível com OpenTelemetry Collector."""
+    tid = trace_id or uuid.uuid4().hex
+    sid = span_id or uuid.uuid4().hex[:16]
+    otel_attrs = [
+        {"key": str(k), "value": {"stringValue": str(v)}}
+        for k, v in (attributes or {}).items()
+    ]
+    return {
+        "resourceSpans": [
+            {
+                "resource": {
+                    "attributes": [
+                        {"key": "service.name", "value": {"stringValue": "ia-permatrack"}},
+                        {"key": "agent.name", "value": {"stringValue": AGENT_NAME_DEFAULT}},
+                    ]
+                },
+                "scopeSpans": [
+                    {
+                        "scope": {"name": "ia_permatrack.telemetry", "version": AGENT_VERSION_DEFAULT},
+                        "spans": [
+                            {
+                                "traceId": tid,
+                                "spanId": sid,
+                                "name": name,
+                                "kind": 1,
+                                "startTimeUnixNano": str(start_time_unix_nano),
+                                "endTimeUnixNano": str(end_time_unix_nano),
+                                "attributes": otel_attrs,
+                                "status": {"code": status_code},
+                            }
+                        ],
+                    }
+                ],
+            }
+        ]
+    }
+
+
+def emit_otel_span(
+    *,
+    name: str,
+    start_time_unix_nano: int,
+    end_time_unix_nano: int,
+    attributes: Optional[Dict[str, Any]] = None,
+    status_code: int = 1,
+    http_post: Optional[Callable[..., Any]] = None,
+) -> Dict[str, Any]:
+    """Emite span estruturado OTel; exporta via OTLP HTTP se OTEL_EXPORTER_OTLP_ENDPOINT existir."""
+    payload = build_otel_span_payload(
+        name=name,
+        start_time_unix_nano=start_time_unix_nano,
+        end_time_unix_nano=end_time_unix_nano,
+        attributes=attributes,
+        status_code=status_code,
+    )
+    endpoint = (os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT") or "").strip().rstrip("/")
+    if not endpoint:
+        return {"exported": False, "reason": "otlp_endpoint_not_configured", "payload": payload}
+
+    traces_url = endpoint if endpoint.endswith("/v1/traces") else f"{endpoint}/v1/traces"
+    try:
+        poster = http_post or httpx.post
+        resp = poster(
+            traces_url,
+            json=payload,
+            headers={"Content-Type": "application/json"},
+            timeout=2.0,
+        )
+        ok = 200 <= int(getattr(resp, "status_code", 200)) < 300
+        return {"exported": ok, "url": traces_url, "payload": payload}
+    except Exception as exc:  # pragma: no cover - proteção resiliente
+        logger.debug("Exportação OTLP ignorada (%s): %s", traces_url, exc)
+        return {"exported": False, "reason": str(exc), "payload": payload}
+
+
+@contextmanager
+def otel_span(
+    name: str,
+    attributes: Optional[Dict[str, Any]] = None,
+) -> Iterator[Dict[str, Any]]:
+    """Context manager para instrumentação leve de spans OTel sem bloquear se OTLP estiver ausente."""
+    start_ns = time.time_ns()
+    span_attrs: Dict[str, Any] = dict(attributes or {})
+    status_code = 1
+    try:
+        yield span_attrs
+    except Exception:
+        status_code = 2
+        raise
+    finally:
+        end_ns = time.time_ns()
+        emit_otel_span(
+            name=name,
+            start_time_unix_nano=start_ns,
+            end_time_unix_nano=end_ns,
+            attributes=span_attrs,
+            status_code=status_code,
+        )

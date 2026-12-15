@@ -9,7 +9,9 @@ Rotas oficiais conforme `docs/CONTRACT.md`:
 
 from __future__ import annotations
 
+import asyncio
 import os
+import time
 from typing import Any, Dict, List, Literal, Optional
 
 import uvicorn
@@ -23,12 +25,14 @@ from .synthesizer import (
     CONTRACT_ENGINE_VERTEX,
     CognitiveSynthesizer,
     EngineMode,
+    predict_sla_risk,
     resolve_llm_runtime,
 )
 from .telemetry import (
     AGENT_NAME_DEFAULT,
     AGENT_VERSION_DEFAULT,
     TelemetryWriter,
+    otel_span,
 )
 from .workspace_directory import fetch_corporate_directory
 
@@ -186,6 +190,119 @@ class TelemetryFeedbackRequest(BaseModel):
     comment: str = Field(default="")
 
 
+class JustifyWorklogsBatchRequest(BaseModel):
+    """Payload de entrada de `POST /v1/justify-worklogs-batch`."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    items: List[JustifyWorklogRequest] = Field(default_factory=list)
+
+
+class JustifyWorklogsBatchResponse(BaseModel):
+    """Resposta consolidada de `POST /v1/justify-worklogs-batch`."""
+
+    results: List[JustifyWorklogResponse]
+    total: int
+    succeeded: int
+    fallback_count: int
+    latency_ms: int
+
+
+class SquadMemberCapacity(BaseModel):
+    """Capacidade resumida de um membro da squad para planejamento WBS."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    member_id: str = Field(..., min_length=1)
+    name: str = Field(default="")
+    role: str = Field(default="")
+    available_hours: float = Field(default=40.0, ge=0.0)
+
+
+class BreakdownEpicRequest(BaseModel):
+    """Payload de entrada de `POST /v1/plan/breakdown-epic`."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    space_key: str = Field(default="PDTI", min_length=1)
+    epic_title: str = Field(..., min_length=1)
+    description: str = Field(default="")
+    objective: str = Field(default="")
+    squad_capacity: List[SquadMemberCapacity] = Field(default_factory=list)
+
+
+class PlannedTaskPayload(BaseModel):
+    """Tarefa planejada na árvore WBS de resposta."""
+
+    title: str
+    item_type: str
+    estimated_hours: float
+    priority: Literal["low", "medium", "high", "critical"]
+    suggested_assignee_id: Optional[str] = None
+    depends_on_index: Optional[int] = None
+    acceptance_criteria: List[str]
+
+
+class BreakdownEpicResponse(BaseModel):
+    """Resposta estruturada de `POST /v1/plan/breakdown-epic`."""
+
+    epic_title: str
+    tasks: List[PlannedTaskPayload]
+    total_estimated_hours: float
+    engine_mode: EngineMode
+    model: str
+    interacao_id: str
+    latency_ms: int
+    guardrails: GuardrailAuditPayload
+
+
+class SlaRiskItemInput(BaseModel):
+    """Item de entrada para cálculo determinístico N0 de risco de SLA."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    code: str = Field(..., min_length=1)
+    title: str = Field(default="")
+    status: str = Field(default="IN_PROGRESS")
+    active_business_mins: int = Field(default=0, ge=0)
+    blocked_business_mins: int = Field(default=0, ge=0)
+    sla_target_hours: float = Field(default=16.0, gt=0.0)
+    due_date: str = Field(default="")
+    assignee_id: str = Field(default="")
+    assignee_open_items: int = Field(default=1, ge=0)
+
+
+class PredictSlaRiskRequest(BaseModel):
+    """Payload de entrada de `POST /v1/predict/sla-risk`."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    space_key: str = Field(default="PDTI", min_length=1)
+    reference_date: Optional[str] = None
+    items: List[SlaRiskItemInput] = Field(default_factory=list)
+
+
+class SlaRiskPredictionPayload(BaseModel):
+    """Previsão quantílica N0 de risco de SLA para um item."""
+
+    code: str
+    risk_score: int
+    risk_level: Literal["low", "medium", "high", "critical"]
+    p50_remaining_hours: float
+    p80_remaining_hours: float
+    recommended_action: str
+
+
+class PredictSlaRiskResponse(BaseModel):
+    """Resposta determinística N0 de `POST /v1/predict/sla-risk`."""
+
+    space_key: str
+    engine_mode: str
+    tokens_used: int
+    predictions: List[SlaRiskPredictionPayload]
+    latency_ms: int
+
+
 def create_app(
     *,
     synthesizer: Optional[CognitiveSynthesizer] = None,
@@ -223,7 +340,7 @@ def create_app(
             "port": int(os.environ.get("PORT", "8090")),
             "engine_mode": mode,
             "llm_configured": runtime.enabled,
-            "model": runtime.contract_model if runtime.enabled else CONTRACT_ENGINE_FALLBACK,
+            "model": runtime.sdk_model if runtime.enabled else CONTRACT_ENGINE_FALLBACK,
             "sdk_model": runtime.sdk_model,
             "telemetry_dataset": f"{telemetry.project_id}.{telemetry.dataset_id}",
         }
@@ -353,6 +470,121 @@ def create_app(
                 low_evidence_flag=outcome.guardrails.low_evidence_flag,
                 hours_math_untouched=outcome.guardrails.hours_math_untouched,
             ),
+        )
+
+    @application.post(
+        "/v1/justify-worklogs-batch",
+        response_model=JustifyWorklogsBatchResponse,
+    )
+    async def post_justify_worklogs_batch(
+        req: JustifyWorklogsBatchRequest,
+    ) -> JustifyWorklogsBatchResponse:
+        started = time.perf_counter()
+        with otel_span("post_justify_worklogs_batch", {"batch_size": len(req.items)}):
+            results = list(
+                await asyncio.gather(
+                    *(asyncio.to_thread(post_justify_worklog, item) for item in req.items)
+                )
+            )
+        fallback_count = sum(
+            1 for r in results if r.engine_mode == CONTRACT_ENGINE_FALLBACK
+        )
+        latency_ms = max(1, int((time.perf_counter() - started) * 1000))
+        return JustifyWorklogsBatchResponse(
+            results=results,
+            total=len(results),
+            succeeded=len(results) - fallback_count,
+            fallback_count=fallback_count,
+            latency_ms=latency_ms,
+        )
+
+    @application.post("/v1/plan/breakdown-epic", response_model=BreakdownEpicResponse)
+    def post_plan_breakdown_epic(req: BreakdownEpicRequest) -> BreakdownEpicResponse:
+        with otel_span("post_plan_breakdown_epic", {"space_key": req.space_key}):
+            outcome = cog.breakdown_epic(
+                space_key=req.space_key,
+                epic_title=req.epic_title,
+                description=req.description,
+                objective=req.objective,
+                squad_capacity=[m.model_dump() for m in req.squad_capacity],
+            )
+        record = telemetry.record_interaction(
+            endpoint="/v1/plan/breakdown-epic",
+            space_key=req.space_key,
+            subject_key=req.epic_title[:120],
+            request_payload_for_hash={
+                "space_key": req.space_key,
+                "epic_title": req.epic_title,
+                "squad_count": len(req.squad_capacity),
+            },
+            engine_mode=outcome.engine_mode,
+            modelo=outcome.sdk_model_used,
+            input_tokens=outcome.input_tokens,
+            output_tokens=outcome.output_tokens,
+            latency_ms=outcome.latency_ms,
+            status="success" if outcome.engine_mode == CONTRACT_ENGINE_VERTEX else "fallback_n0",
+            pii_masked=outcome.guardrails.pii_masked,
+            faithfulness_passed=outcome.guardrails.faithfulness_passed,
+            hallucinated_codes_blocked=outcome.guardrails.hallucinated_codes_blocked,
+            low_evidence_flag=outcome.guardrails.low_evidence_flag,
+            metadata={
+                "tasks_count": len(outcome.tasks),
+                "total_estimated_hours": outcome.total_estimated_hours,
+            },
+        )
+        return BreakdownEpicResponse(
+            epic_title=outcome.epic_title,
+            tasks=[
+                PlannedTaskPayload(
+                    title=t.title,
+                    item_type=t.item_type,
+                    estimated_hours=t.estimated_hours,
+                    priority=t.priority,
+                    suggested_assignee_id=t.suggested_assignee_id,
+                    depends_on_index=t.depends_on_index,
+                    acceptance_criteria=t.acceptance_criteria,
+                )
+                for t in outcome.tasks
+            ],
+            total_estimated_hours=outcome.total_estimated_hours,
+            engine_mode=outcome.engine_mode,
+            model=outcome.model,
+            interacao_id=record.interacao_id,
+            latency_ms=outcome.latency_ms,
+            guardrails=GuardrailAuditPayload(
+                pii_masked=outcome.guardrails.pii_masked,
+                pii_redactions_count=outcome.guardrails.pii_redactions_count,
+                faithfulness_passed=outcome.guardrails.faithfulness_passed,
+                hallucinated_codes_blocked=outcome.guardrails.hallucinated_codes_blocked,
+                low_evidence_flag=outcome.guardrails.low_evidence_flag,
+                hours_math_untouched=outcome.guardrails.hours_math_untouched,
+            ),
+        )
+
+    @application.post("/v1/predict/sla-risk", response_model=PredictSlaRiskResponse)
+    def post_predict_sla_risk(req: PredictSlaRiskRequest) -> PredictSlaRiskResponse:
+        with otel_span("post_predict_sla_risk", {"items_count": len(req.items)}):
+            outcome = predict_sla_risk(
+                space_key=req.space_key,
+                items=[it.model_dump() for it in req.items],
+                reference_date=req.reference_date,
+            )
+        return PredictSlaRiskResponse(
+            space_key=outcome.space_key,
+            engine_mode=outcome.engine_mode,
+            tokens_used=outcome.tokens_used,
+            predictions=[
+                SlaRiskPredictionPayload(
+                    code=p.code,
+                    risk_score=p.risk_score,
+                    risk_level=p.risk_level,
+                    p50_remaining_hours=p.p50_remaining_hours,
+                    p80_remaining_hours=p.p80_remaining_hours,
+                    recommended_action=p.recommended_action,
+                )
+                for p in outcome.predictions
+            ],
+            latency_ms=outcome.latency_ms,
         )
 
     @application.post("/v1/telemetry/feedback")

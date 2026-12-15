@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -16,30 +17,72 @@ type Event struct {
 	Timestamp string `json:"ts,omitempty"`
 }
 
+type Client struct {
+	Ch            chan []byte
+	UserID        string
+	IsMainAdmin   bool
+	AllowedSpaces map[string]bool
+	CanAccess     func(spaceKey string) bool
+}
+
 type Hub struct {
 	mu      sync.RWMutex
-	clients map[chan []byte]struct{}
+	clients map[*Client]struct{}
+	byChan  map[chan []byte]*Client
 }
 
 func NewHub() *Hub {
 	return &Hub{
-		clients: make(map[chan []byte]struct{}),
+		clients: make(map[*Client]struct{}),
+		byChan:  make(map[chan []byte]*Client),
 	}
 }
 
 func (h *Hub) Subscribe() chan []byte {
-	ch := make(chan []byte, 64)
+	c := h.SubscribeClient("", false, nil, nil)
+	return c.Ch
+}
+
+func (h *Hub) SubscribeClient(userID string, isMainAdmin bool, allowedSpaces map[string]bool, canAccess func(spaceKey string) bool) *Client {
+	normAllowed := make(map[string]bool, len(allowedSpaces))
+	for k, v := range allowedSpaces {
+		if v {
+			normAllowed[strings.ToUpper(strings.TrimSpace(k))] = true
+		}
+	}
+	c := &Client{
+		Ch:            make(chan []byte, 64),
+		UserID:        userID,
+		IsMainAdmin:   isMainAdmin,
+		AllowedSpaces: normAllowed,
+		CanAccess:     canAccess,
+	}
 	h.mu.Lock()
-	h.clients[ch] = struct{}{}
+	h.clients[c] = struct{}{}
+	h.byChan[c.Ch] = c
 	h.mu.Unlock()
-	return ch
+	return c
 }
 
 func (h *Hub) Unsubscribe(ch chan []byte) {
 	h.mu.Lock()
-	if _, exists := h.clients[ch]; exists {
-		delete(h.clients, ch)
-		close(ch)
+	if c, exists := h.byChan[ch]; exists {
+		delete(h.byChan, ch)
+		delete(h.clients, c)
+		close(c.Ch)
+	}
+	h.mu.Unlock()
+}
+
+func (h *Hub) UnsubscribeClient(c *Client) {
+	if c == nil {
+		return
+	}
+	h.mu.Lock()
+	if _, exists := h.clients[c]; exists {
+		delete(h.clients, c)
+		delete(h.byChan, c.Ch)
+		close(c.Ch)
 	}
 	h.mu.Unlock()
 }
@@ -50,18 +93,53 @@ func (h *Hub) ClientCount() int {
 	return len(h.clients)
 }
 
+func (c *Client) allowsSpace(spaceKey string) bool {
+	if spaceKey == "" || c.IsMainAdmin {
+		return true
+	}
+	if c.CanAccess != nil {
+		return c.CanAccess(spaceKey)
+	}
+	return c.AllowedSpaces[spaceKey]
+}
+
+func (h *Hub) BroadcastSpace(spaceKey string, ev Event) {
+	ev.SpaceKey = strings.ToUpper(strings.TrimSpace(spaceKey))
+	h.Broadcast(ev)
+}
+
 func (h *Hub) Broadcast(ev Event) {
 	if ev.Timestamp == "" {
 		ev.Timestamp = time.Now().UTC().Format(time.RFC3339Nano)
 	}
+	spaceKey := strings.ToUpper(strings.TrimSpace(ev.SpaceKey))
+	ev.SpaceKey = spaceKey
 	raw, err := json.Marshal(ev)
 	if err != nil {
 		return
 	}
+
 	h.mu.RLock()
-	for ch := range h.clients {
+	snapshot := make([]*Client, 0, len(h.clients))
+	for c := range h.clients {
+		snapshot = append(snapshot, c)
+	}
+	h.mu.RUnlock()
+
+	authorized := make([]*Client, 0, len(snapshot))
+	for _, c := range snapshot {
+		if c.allowsSpace(spaceKey) {
+			authorized = append(authorized, c)
+		}
+	}
+
+	h.mu.RLock()
+	for _, c := range authorized {
+		if _, exists := h.clients[c]; !exists {
+			continue
+		}
 		select {
-		case ch <- raw:
+		case c.Ch <- raw:
 		default:
 			// Drop if client buffer is full so mutations never block
 		}
@@ -70,6 +148,10 @@ func (h *Hub) Broadcast(ev Event) {
 }
 
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h.ServeHTTPForUser(w, r, "", false, nil, nil)
+}
+
+func (h *Hub) ServeHTTPForUser(w http.ResponseWriter, r *http.Request, userID string, isMainAdmin bool, allowedSpaces map[string]bool, canAccess func(spaceKey string) bool) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
@@ -82,8 +164,8 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
-	ch := h.Subscribe()
-	defer h.Unsubscribe(ch)
+	c := h.SubscribeClient(userID, isMainAdmin, allowedSpaces, canAccess)
+	defer h.UnsubscribeClient(c)
 
 	// Send initial handshake immediately
 	_, _ = fmt.Fprint(w, "data: {\"type\":\"connected\"}\n\n")
@@ -97,7 +179,7 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-ctx.Done():
 			return
-		case msg, open := <-ch:
+		case msg, open := <-c.Ch:
 			if !open {
 				return
 			}

@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
+  Wand2,
   X,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
@@ -35,6 +36,7 @@ export const Topbar: React.FC = () => {
   const openCreateModal = useAppStore((s) => s.openCreateModal);
   const isCopilotOpen = useAppStore((s) => s.isCopilotOpen);
   const setCopilotOpen = useAppStore((s) => s.setCopilotOpen);
+  const setAiEpicModalOpen = useAppStore((s) => s.setAiEpicModalOpen);
   const setSpacePermissionsModalOpen = useAppStore(
     (s) => s.setSpacePermissionsModalOpen
   );
@@ -139,6 +141,16 @@ export const Topbar: React.FC = () => {
             >
               <Plus size={15} />
               <span>Criar Ticket</span>
+            </button>
+
+            <button
+              type="button"
+              className="pm-btn pm-btn-sage-ghost"
+              onClick={() => setAiEpicModalOpen(true)}
+              title="Planejar Épico e decompor Tasks com IA"
+            >
+              <Wand2 size={14} />
+              <span className="pm-hide-compact">Planejar Épico IA</span>
             </button>
 
             <button

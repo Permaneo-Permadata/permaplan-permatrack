@@ -3,9 +3,11 @@ import {
   ChevronDown,
   ChevronRight,
   Crosshair,
+  GitBranch,
   Link2,
   Plus,
 } from 'lucide-react';
+import { api } from '../api/client';
 import { useAppStore } from '../store/useAppStore';
 import type { GanttZoom, ItemType, WorkItem } from '../types/contract';
 import {
@@ -47,10 +49,16 @@ export const ProjectGanttView: React.FC = () => {
   const openTicketDrawer = useAppStore((s) => s.openTicketDrawer);
   const openCreateModal = useAppStore((s) => s.openCreateModal);
   const pushToast = useAppStore((s) => s.pushToast);
+  const activeSpaceKey = useAppStore((s) => s.activeSpaceKey);
+  const isOfflineFallback = useAppStore((s) => s.isOfflineFallback);
+  const refreshWorkspaceSilently = useAppStore(
+    (s) => s.refreshWorkspaceSilently
+  );
 
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [barDrag, setBarDrag] = useState<ActiveBarDrag | null>(null);
   const [linkingFromId, setLinkingFromId] = useState<string | null>(null);
+  const [autoCascadeCpm, setAutoCascadeCpm] = useState<boolean>(false);
   const [leftPaneWidth, setLeftPaneWidth] = useState<number>(510);
   const [resizingPane, setResizingPane] = useState<{
     startX: number;
@@ -178,6 +186,83 @@ export const ProjectGanttView: React.FC = () => {
         start_date: newStart,
         due_date: newDue,
       });
+
+      if (autoCascadeCpm) {
+        const runLocalCascade = async () => {
+          const dateMap = new Map<string, { start: string; due: string }>();
+          flatItems.forEach((it) => {
+            const s = (it.start_date || todayYmd).slice(0, 10);
+            const d = (it.due_date || s).slice(0, 10);
+            dateMap.set(it.id, { start: s <= d ? s : d, due: d >= s ? d : s });
+          });
+          dateMap.set(snap.itemId, { start: newStart, due: newDue });
+
+          const queue: string[] = [snap.itemId];
+          const visited = new Set<string>();
+          const updates: { id: string; start_date: string; due_date: string }[] = [];
+
+          while (queue.length > 0) {
+            const predId = queue.shift()!;
+            if (visited.has(predId)) continue;
+            visited.add(predId);
+            const predDates = dateMap.get(predId);
+            if (!predDates) continue;
+
+            for (const succ of flatItems) {
+              if (!(succ.dependencies || []).includes(predId)) continue;
+              const succDates = dateMap.get(succ.id);
+              if (!succDates) continue;
+              if (succDates.start <= predDates.due) {
+                const dur = Math.max(0, diffDaysYmd(succDates.start, succDates.due));
+                const nextStart = addDaysYmd(predDates.due, 1);
+                const nextDue = addDaysYmd(nextStart, dur);
+                dateMap.set(succ.id, { start: nextStart, due: nextDue });
+                updates.push({ id: succ.id, start_date: nextStart, due_date: nextDue });
+                queue.push(succ.id);
+              }
+            }
+          }
+
+          for (const u of updates) {
+            await updateWorkItem(
+              u.id,
+              { start_date: u.start_date, due_date: u.due_date },
+              true
+            );
+          }
+          if (updates.length > 0) {
+            pushToast(
+              `Cascata CPM (local): ${updates.length} sucessor(es) reajustado(s).`,
+              'info'
+            );
+          }
+        };
+
+        if (isOfflineFallback || !activeSpaceKey) {
+          void runLocalCascade();
+        } else {
+          api
+            .cascadeGantt(activeSpaceKey, {
+              item_id: snap.itemId,
+              start_date: newStart,
+              due_date: newDue,
+            })
+            .then((res) => {
+              void refreshWorkspaceSilently();
+              const count =
+                res.cascaded_count ?? res.updated_items?.length ?? 0;
+              if (count > 0) {
+                pushToast(
+                  `Cascata CPM aplicada: ${count} sucessor(es) atualizado(s).`,
+                  'success'
+                );
+              }
+            })
+            .catch(() => {
+              void runLocalCascade();
+            });
+        }
+      }
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -185,7 +270,18 @@ export const ProjectGanttView: React.FC = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
-  }, [barDrag, pxPerDay, updateWorkItem]);
+  }, [
+    barDrag,
+    pxPerDay,
+    updateWorkItem,
+    autoCascadeCpm,
+    flatItems,
+    todayYmd,
+    isOfflineFallback,
+    activeSpaceKey,
+    refreshWorkspaceSilently,
+    pushToast,
+  ]);
 
   const getEffectiveDates = (it: WorkItem): { start: string; due: string } => {
     const rawS = (it.start_date || todayYmd).slice(0, 10);
@@ -812,6 +908,26 @@ export const ProjectGanttView: React.FC = () => {
             onClick={scrollToToday}
           >
             <Crosshair size={13} /> Centralizar em Hoje
+          </button>
+
+          <button
+            type="button"
+            className={`pm-btn pm-btn-sm ${autoCascadeCpm ? 'pm-btn-indigo' : ''}`}
+            aria-pressed={autoCascadeCpm}
+            onClick={() => {
+              const next = !autoCascadeCpm;
+              setAutoCascadeCpm(next);
+              pushToast(
+                next
+                  ? 'Cascata Auto (CPM) ativada: sucessores serão ajustados ao mover predecessores.'
+                  : 'Cascata Auto (CPM) desativada.',
+                'info'
+              );
+            }}
+            title="Ao ativar e mover uma barra predecessora, empurra automaticamente os tickets sucessores (CPM)"
+          >
+            <GitBranch size={13} />
+            <span>Cascata Auto (CPM)</span>
           </button>
 
           <div

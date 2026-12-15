@@ -196,15 +196,15 @@ function SVG(w,h,body){
 
 const DRAW = {
   hub: ()=>SVG(540,220,
-    B(14,22,148,50,'React 19 + Vite','DASHBOARDS + 4 Visões',C.blue)+
-    B(14,86,148,50,'Nginx Reverse Proxy','SPA + SSE unbuffered',C.teal)+
+    B(14,22,148,50,'React 19 + Vite','WBS · Gantt CPM · Pred. SLA',C.blue)+
+    B(14,86,148,50,'Nginx Non-Root (:8080)','SSE + Headers Segurança P0',C.teal)+
     B(14,150,148,50,'Benchmark A1 vs A2','Go 89,4x SLA · 100% SSE',C.green)+
     L(162,47,202,96)+L(162,111,202,111)+L(162,175,202,126)+
-    B(204,70,148,82,'Core Go 1.26 (:8080)','RBAC · N0 SLA · Hub SSE',C.mauve)+
+    B(204,70,148,82,'Core Go 1.26 (:8080)','IAM · N0 SLA · Hub SSE',C.mauve)+
     L(352,96,390,47)+L(352,111,390,111)+L(352,126,390,175)+
-    B(392,22,136,50,'Postgres 16 / SQLite','Dual DB + Ledger JSONB',C.green)+
-    B(392,86,136,50,'IA PermaTrack (:8090)','Gemini 2.5 + Guard N0',C.peach)+
-    B(392,150,136,50,'CI/CD + POL-SEGREDOS','Gitleaks · Rollback <2m',C.yellow)
+    B(392,22,136,50,'PG 16 / SQLite + BQ','17 Users · Lineage NDJSON',C.green)+
+    B(392,86,136,50,'IA Dual-Plane (:8090)','3.8 Flash · 4 Hydrogen · N0',C.peach)+
+    B(392,150,136,50,'CI/CD + E2E Ubuntu','Gitleaks · Hardening P0',C.yellow)
   ),
 
   design_system: ()=>SVG(540,205,
@@ -219,10 +219,10 @@ const DRAW = {
   ),
 
   visoes_nocode: ()=>SVG(540,215,
-    B(14,20,118,46,'1. Resumo + SLA','Donuts + KPIs 7d',C.green)+
+    B(14,20,118,46,'1. Resumo + SLA','Donuts + Predição SLA',C.green)+
     B(140,20,118,46,'2. Kanban','Drag & Drop + WIP',C.blue)+
     B(266,20,118,46,'3. Grid / Tabela','[+ Coluna] No-Code',C.mauve)+
-    B(392,20,134,46,'4. Gantt / Timeline','Barras + Dependências',C.peach)+
+    B(392,20,134,46,'4. Gantt CPM + WBS','Planejador IA + Caminho Crítico',C.peach)+
     L(73,66,220,104)+L(199,66,250,104)+L(325,66,285,104)+L(459,66,315,104)+
     B(175,106,190,46,'Schema No-Code do Espaço','statuses[] + custom_fields[]',C.teal)+
     L(270,152,270,172)+
@@ -246,8 +246,8 @@ const DRAW = {
     L(169,52,208,82)+L(169,132,208,104)+
     B(210,60,140,68,'Camada Repository','Auto-seed PDTI · PLI · PTI',C.green)+
     L(350,82,388,48)+L(350,104,388,132)+
-    B(390,22,136,52,'8 Usuários Oficiais','usr_vp .. usr_vw',C.mauve)+
-    B(390,106,136,52,'Activity Ledger','Append-only auditável',C.peach)+
+    B(390,22,136,52,'17 Usuários Oficiais','usr_vp .. usr_ra',C.mauve)+
+    B(390,106,136,52,'BigQuery + Jira Incr.','--since-days · NDJSON',C.peach)+
     T(270,192,'001_init_postgres.sql versionado · volume permaplan_pgdata persistente',C.sub,10)
   ),
 
@@ -266,22 +266,22 @@ const DRAW = {
     B(14,24,148,52,'Payload Auditado Go','Ledger + horas N0 exatas',C.blue)+
     B(14,104,148,52,'Pergunta Copiloto','Espaço ativo (PDTI/PLI/PTI)',C.teal)+
     L(162,50,202,84)+L(162,130,202,106)+
-    B(204,60,148,70,'Python 3.12 + uv','Gemini 2.5 Flash (:8090)',C.peach)+
+    B(204,60,148,70,'Dual-Plane V3 (:8090)','3.8 Flash · 4 Hydrogen',C.peach)+
     L(352,82,390,48)+L(352,108,390,134)+
-    B(392,20,136,54,'Faithfulness N0','Valida cited_codes e horas',C.green)+
+    B(392,20,136,54,'Faithfulness N0','Orchestrator Carbon/Neon',C.green)+
     B(392,108,136,54,'Telemetria OTel','iaops_comum · latency_ms',C.mauve)+
     T(270,194,'ADR_001: IA apenas redige e sintetiza sobre fatos pré-calculados pelo Go',C.sub,10)
   ),
 
   deploy_telemetria: ()=>SVG(540,215,
-    B(14,20,150,50,'GitHub Actions CI','Gitleaks · Go · Ruff/Pytest · TS',C.green)+
-    B(14,88,150,50,'Docker Compose','db + ia + api + web (bridge)',C.blue)+
-    B(14,154,150,50,'POL-SEGREDOS','.gitignore + .env.example',C.teal)+
+    B(14,20,150,50,'CI + E2E Ubuntu','Gitleaks · Go · Py · E2E',C.green)+
+    B(14,88,150,50,'Compose Hardened P0','AUTH=prod · 8090 fechado',C.blue)+
+    B(14,154,150,50,'POL-SEGREDOS','uv pinado · .[bigquery]',C.teal)+
     L(164,45,204,96)+L(164,113,204,113)+L(164,179,204,128)+
-    B(206,72,148,80,'Nginx (:4174 -> :80)','proxy_buffering off (SSE)',C.mauve)+
+    B(206,72,148,80,'Nginx Não-Root (:8080)','SSE + Headers Segurança',C.mauve)+
     L(354,96,392,50)+L(354,124,392,148)+
-    B(394,24,134,54,'Rollback < 2 min','Tag estável + PG volume',C.yellow)+
-    B(394,122,134,54,'Gate 2 Pendente','Subir stack & QA E2E',C.yellow)
+    B(394,24,134,54,'piqueclips vs Cloud Run','README_DEPLOY.md',C.yellow)+
+    B(394,122,134,54,'Rollback < 2 min','Tag estável + PG volume',C.green)
   )
 };
 
@@ -289,18 +289,18 @@ const D = {
   __hub: {
     side:'C', st:'ok', tag:'visão geral · ADR_001',
     t:'PermaPlan + PermaTrack (SYS-PLAN-SYS-TRACK)',
-    s:'Arquitetura híbrida Go 1.26 + React 19 + Python 3.12 / Gemini 2.5 Flash + PostgreSQL 16',
+    s:'Arquitetura V3 Dual-Plane: Go 1.26 + React 19 + Gemini 3.8 Flash / 4 Hydrogen + Orchestrator Carbon/Neon',
     dg:'hub',
-    what:'Plataforma unificada de gestão ágil no-code (PermaPlan) e extração automática de horas/SLA auditada por IA (PermaTrack), substituindo o fluxo fragmentado de Jira + apontamento manual.',
-    why:'O benchmark empírico A1 vs A2 em 2026-12-08 comprovou que o Core Go 1.26 é 89,4x mais rápido no motor determinístico de SLA/horas e sustenta 100% das 184 conexões SSE simultâneas (<5ms), enquanto Python 3.12 isola a camada generativa (ADR_001).',
+    what:'Plataforma unificada de gestão ágil no-code (PermaPlan) e extração automática de horas/SLA auditada por IA (PermaTrack), com Planejador IA WBS, Gantt CPM e Predição SLA.',
+    why:'O benchmark empírico A1 vs A2 em 2026-12-08 comprovou que o Core Go 1.26 é 89,4x mais rápido no motor determinístico de SLA/horas e sustenta 100% das 184 conexões SSE simultâneas (<5ms), enquanto a camada Dual-Plane isola IA generativa e guardrails N0 (ADR_001).',
     how:[
-      '<b>Core Go 1.26 (:8080):</b> API REST, RBAC (viewer/edit/manager/admin), Motor N0 e Hub SSE.',
-      '<b>IA PermaTrack (:8090):</b> FastAPI + uv + Gemini 2.5 Flash com guarda Faithfulness N0 e OpenTelemetry.',
-      '<b>Frontend React 19 (:4174 / :5173):</b> Design System DASHBOARDS com 4 visões no-code e painel PermaTrack.',
-      '<b>Persistência Dual:</b> PostgreSQL 16 + JSONB em produção e SQLite WAL zero-setup em dev.'
+      '<b>Core Go 1.26 (127.0.0.1:8080):</b> API REST, IAM Google + Multi-Espaço, Motor N0 e Hub SSE.',
+      '<b>IA Dual-Plane (:8090 interno):</b> Gemini 3.8 Flash + Gemini 4 Hydrogen sob Orchestrator Carbon/Neon com Faithfulness N0.',
+      '<b>Frontend React 19 (:4174 -> Nginx :8080):</b> Design System DASHBOARDS, Kanban, Grid, Gantt CPM, Planejador IA WBS e Predição SLA.',
+      '<b>DataOps & Warehouse:</b> PostgreSQL 16 / SQLite WAL, Jira Incremental (--since-days) e exportação BigQuery NDJSON.'
     ],
-    now:'Fundação multi-squad, Dockerfiles, Nginx SSE, CI/CD e governança documental concluídos em 2026-12-08; aguardando Gate 2 para subida completa e QA E2E.',
-    att:['Gate 2 pendente: executar docker compose up -d --build e validar saúde ponta a ponta.'],
+    now:'Hardening P0, E2E Cross-Platform, DataOps BigQuery e Documentação V3 concluídos; pronto para Gate 2 (VM piqueclips ou GCP Cloud Run).',
+    att:['Próximo passo: escolher destino em deploy/cloudrun/README_DEPLOY.md e executar deploy produtivo.'],
     go:['core_go_sse','motor_n0','ia_permatrack','deploy_telemetria']
   },
 
@@ -391,10 +391,10 @@ const D = {
 
   ia_permatrack: {
     side:'R', st:'ok', tag:'iaops · camada generativa',
-    t:'IA do PermaTrack (Gemini 2.5)',
-    s:'Justificativas factuais, Copiloto Permaneo, Faithfulness N0 e OTel',
+    t:'IA Dual-Plane (3.8 Flash + 4 Hydrogen)',
+    s:'Orchestrator Carbon/Neon, Planejador WBS, Predição SLA, Faithfulness N0 e OTel',
     dg:'ia_permatrack',
-    what:'Microserviço Python 3.12 + uv que recebe contexto auditado do Go para gerar justificativas de worklog (/v1/justify-worklog) e responder dúvidas operacionais (/v1/copilot-ask).',
+    what:'Microserviço Python 3.12 + uv (pinado 0.6.14 + .[bigquery]) que recebe contexto auditado do Go para gerar justificativas (/v1/justify-worklog), responder ao Copiloto (/v1/copilot-ask) e apoiar WBS/Predição SLA.',
     why:'Isola SDKs de LLM, prompts e guardrails (Faithfulness N0) do core transacional Go, garantindo troca simples de modelo e observabilidade via iaops_comum.',
     how:[
       '<b>Faithfulness N0:</b> Confere que cited_codes e números pertencem ao ledger enviado pelo Go.',

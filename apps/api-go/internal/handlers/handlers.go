@@ -1,11 +1,14 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/permaneo/permaplan-api/internal/db"
@@ -30,6 +33,7 @@ type API struct {
 	store              *db.Store
 	hub                *sse.Hub
 	ia                 *IAClient
+	logger             *slog.Logger
 	authMode           string
 	allowHeaderSwitch  bool
 	defaultDevUserID   string
@@ -38,6 +42,20 @@ type API struct {
 	allowedDomains     []string
 	corsOrigins        map[string]bool
 	nowFn              func() time.Time
+}
+
+func newStructuredLogger() *slog.Logger {
+	lvlStr := strings.ToLower(strings.TrimSpace(os.Getenv("LOG_LEVEL")))
+	lvl := slog.LevelInfo
+	switch lvlStr {
+	case "debug":
+		lvl = slog.LevelDebug
+	case "warn", "warning":
+		lvl = slog.LevelWarn
+	case "error":
+		lvl = slog.LevelError
+	}
+	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
 }
 
 func DefaultConfigFromEnv() Config {
@@ -116,6 +134,7 @@ func NewAPI(store *db.Store, hub *sse.Hub, cfg Config) *API {
 		store:              store,
 		hub:                hub,
 		ia:                 NewIAClient(cfg.IAServiceURL),
+		logger:             newStructuredLogger(),
 		authMode:           cfg.AuthMode,
 		allowHeaderSwitch:  cfg.AllowHeaderSwitch,
 		defaultDevUserID:   cfg.DefaultDevUserID,
@@ -196,16 +215,28 @@ func (a *API) Router() http.Handler {
 	mux.HandleFunc("PUT /api/spaces/{spaceKey}/overview-layout", a.requireSpaceRole("editor", a.handleUpdateOverviewLayout))
 	mux.HandleFunc("PATCH /api/spaces/{spaceKey}/overview-layout", a.requireSpaceRole("editor", a.handleUpdateOverviewLayout))
 
-	// 3.6 PermaTrack & Copilot IA
+	// 3.6 PermaTrack & Copilot IA + AI Planning & SLA Risk + Gantt Cascade
 	mux.HandleFunc("GET /api/permatrack/worklogs", a.requireSignedIn(a.handleListWorklogs))
 	mux.HandleFunc("POST /api/permatrack/generate-drafts", a.requireSignedIn(a.handleGenerateDrafts))
 	mux.HandleFunc("PATCH /api/permatrack/worklogs/{worklogId}", a.requireSignedIn(a.handleUpdateWorklog))
 	mux.HandleFunc("POST /api/copilot/ask", a.requireSignedIn(a.handleCopilotAsk))
+	mux.HandleFunc("POST /api/spaces/{spaceKey}/ai-plan-epic", a.requireSpaceRole("editor", a.handleAIPlanEpic))
+	mux.HandleFunc("GET /api/spaces/{spaceKey}/sla-risk", a.requireSpaceRole("user", a.handleGetSLARisk))
+	mux.HandleFunc("POST /api/spaces/{spaceKey}/gantt/cascade", a.requireSpaceRole("editor", a.handleGanttCascade))
 
-	// 3.7 Real-time SSE Hub
-	mux.HandleFunc("GET /api/events", a.requireSignedIn(a.hub.ServeHTTP))
+	// 3.7 Real-time SSE Hub (Cross-Space Isolated)
+	mux.HandleFunc("GET /api/events", a.requireSignedIn(a.handleEvents))
 
-	return a.withCORS(mux)
+	return a.withCORS(a.withBodyLimit(mux))
+}
+
+func (a *API) withBodyLimit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil && (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch) {
+			r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (a *API) withCORS(next http.Handler) http.Handler {
@@ -1189,12 +1220,21 @@ func (a *API) handleUpdateWorkItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var cascaded []sla.GanttCascadeUpdate
+	if raw, ok := rawMap["cascade"]; ok && string(raw) == "true" {
+		cascaded = a.applyGanttCascade(r.Context(), actor, updated.SpaceKey, updated.ID, updated.StartDate, updated.DueDate)
+	}
+
 	a.hub.Broadcast(sse.Event{
 		Type:     "item_updated",
 		SpaceKey: updated.SpaceKey,
 		ItemID:   updated.ID,
 	})
-	writeEnvelope(w, http.StatusOK, updated, "item", nil)
+	extras := map[string]any(nil)
+	if len(cascaded) > 0 {
+		extras = map[string]any{"cascaded_items": cascaded}
+	}
+	writeEnvelope(w, http.StatusOK, updated, "item", extras)
 }
 
 func (a *API) handleAddComment(w http.ResponseWriter, r *http.Request) {
@@ -1409,30 +1449,48 @@ func (a *API) handleGenerateDrafts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	toSave := make([]models.Worklog, 0, len(candidates))
-	iaSource := "n0-deterministic-fallback"
+	toSave := make([]models.Worklog, len(candidates))
+	sources := make([]string, len(candidates))
 	totalAlloc := 0.0
-
 	for _, cand := range candidates {
-		just, src := a.ia.JustifyWorklog(r.Context(), cand, targetUser, targetDate)
+		totalAlloc += cand.SuggestedHours
+	}
+
+	sem := make(chan struct{}, 5)
+	var wg sync.WaitGroup
+	for i, cand := range candidates {
+		wg.Add(1)
+		go func(idx int, c db.WorklogCandidate) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
+			just, src := a.ia.JustifyWorklog(r.Context(), c, targetUser, targetDate)
+			sources[idx] = src
+			toSave[idx] = models.Worklog{
+				SpaceKey:            c.Item.SpaceKey,
+				ItemID:              c.Item.ID,
+				AssigneeID:          assigneeID,
+				WorkDate:            targetDate,
+				ActiveBusinessMins:  c.ActiveBusinessMins,
+				BlockedBusinessMins: c.BlockedBusinessMins,
+				SuggestedHours:      c.SuggestedHours,
+				AllocatedHours:      c.SuggestedHours,
+				SLAStatus:           c.Item.SLAStatus,
+				AIJustification:     just,
+				FinalJustification:  just,
+				ApprovalStatus:      "draft",
+			}
+		}(i, cand)
+	}
+	wg.Wait()
+
+	iaSource := "n0-deterministic-fallback"
+	for _, src := range sources {
 		if src == "ia-permatrack" {
 			iaSource = src
+			break
 		}
-		totalAlloc += cand.SuggestedHours
-		toSave = append(toSave, models.Worklog{
-			SpaceKey:            cand.Item.SpaceKey,
-			ItemID:              cand.Item.ID,
-			AssigneeID:          assigneeID,
-			WorkDate:            targetDate,
-			ActiveBusinessMins:  cand.ActiveBusinessMins,
-			BlockedBusinessMins: cand.BlockedBusinessMins,
-			SuggestedHours:      cand.SuggestedHours,
-			AllocatedHours:      cand.SuggestedHours,
-			SLAStatus:           cand.Item.SLAStatus,
-			AIJustification:     just,
-			FinalJustification:  just,
-			ApprovalStatus:      "draft",
-		})
 	}
 
 	saved, err := a.store.UpsertDraftWorklogs(r.Context(), toSave, now)
@@ -1562,4 +1620,137 @@ func (a *API) handleCopilotAsk(w http.ResponseWriter, r *http.Request) {
 
 	ans := a.ia.CopilotAsk(r.Context(), strings.ToUpper(spaceKey), question, flat, overview)
 	writeJSON(w, http.StatusOK, ans)
+}
+
+func (a *API) handleEvents(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	spaces, err := a.store.ListSpacesForUser(r.Context(), u)
+	allowed := make(map[string]bool, len(spaces))
+	if err == nil {
+		for _, sp := range spaces {
+			allowed[strings.ToUpper(strings.TrimSpace(sp.Key))] = true
+		}
+	}
+	canAccess := func(spaceKey string) bool {
+		role, rErr := a.store.GetEffectiveSpaceRole(context.Background(), u, spaceKey)
+		return rErr == nil && role != ""
+	}
+	a.hub.ServeHTTPForUser(w, r, u.ID, u.IsMainAdmin, allowed, canAccess)
+}
+
+func (a *API) handleAIPlanEpic(w http.ResponseWriter, r *http.Request) {
+	spaceKey := strings.ToUpper(strings.TrimSpace(r.PathValue("spaceKey")))
+	var req struct {
+		Title          string  `json:"title"`
+		Description    string  `json:"description"`
+		Area           string  `json:"area"`
+		EstimatedHours float64 `json:"estimated_hours"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "JSON inválido"})
+		return
+	}
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"ok": false, "error": "title é obrigatório"})
+		return
+	}
+	area := strings.TrimSpace(req.Area)
+	if area == "" {
+		if actor := currentUser(r); actor != nil && actor.Area != "" {
+			area = actor.Area
+		} else {
+			area = "Dados & IA"
+		}
+	}
+	plan := a.ia.PlanEpicWBS(r.Context(), spaceKey, title, strings.TrimSpace(req.Description), area, req.EstimatedHours)
+	a.logger.Info("ai_plan_epic", "space_key", spaceKey, "ia_source", plan.IASource, "tasks_count", len(plan.Tasks))
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"plan":      plan,
+		"ia_source": plan.IASource,
+	})
+}
+
+func (a *API) handleGetSLARisk(w http.ResponseWriter, r *http.Request) {
+	spaceKey := strings.ToUpper(strings.TrimSpace(r.PathValue("spaceKey")))
+	flat, _, _, _, err := a.store.ListSpaceItems(r.Context(), spaceKey, "", "", "", "", a.nowFn())
+	if err != nil {
+		mapStoreError(w, err)
+		return
+	}
+	risk := a.ia.PredictSLARisk(r.Context(), spaceKey, flat)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"space_key":   spaceKey,
+		"predictions": risk.Items,
+		"ia_source":   risk.IASource,
+		"latency_ms":  risk.LatencyMs,
+	})
+}
+
+func (a *API) applyGanttCascade(ctx context.Context, actor *models.User, spaceKey, rootID, newStart, newDue string) []sla.GanttCascadeUpdate {
+	now := a.nowFn()
+	flat, _, _, _, err := a.store.ListSpaceItems(ctx, spaceKey, "", "", "", "", now)
+	if err != nil {
+		return nil
+	}
+	updates := sla.CascadeGanttDates(flat, rootID, newStart, newDue)
+	applied := make([]sla.GanttCascadeUpdate, 0, len(updates))
+	for _, upd := range updates {
+		sd := upd.StartDate
+		dd := upd.DueDate
+		if _, err := a.store.UpdateWorkItem(ctx, actor, upd.ItemID, db.UpdateItemParams{
+			StartDate: &sd,
+			DueDate:   &dd,
+		}, now); err == nil {
+			applied = append(applied, upd)
+		}
+	}
+	return applied
+}
+
+func (a *API) handleGanttCascade(w http.ResponseWriter, r *http.Request) {
+	actor := currentUser(r)
+	spaceKey := strings.ToUpper(strings.TrimSpace(r.PathValue("spaceKey")))
+	var req struct {
+		RootItemID string `json:"root_item_id"`
+		StartDate  string `json:"start_date"`
+		DueDate    string `json:"due_date"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "JSON inválido"})
+		return
+	}
+	rootID := strings.TrimSpace(req.RootItemID)
+	if rootID == "" {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"ok": false, "error": "root_item_id é obrigatório"})
+		return
+	}
+	now := a.nowFn()
+	if strings.TrimSpace(req.StartDate) != "" || strings.TrimSpace(req.DueDate) != "" {
+		var p db.UpdateItemParams
+		if s := strings.TrimSpace(req.StartDate); s != "" {
+			p.StartDate = &s
+		}
+		if d := strings.TrimSpace(req.DueDate); d != "" {
+			p.DueDate = &d
+		}
+		if _, err := a.store.UpdateWorkItem(r.Context(), actor, rootID, p, now); err != nil {
+			mapStoreError(w, err)
+			return
+		}
+	}
+	applied := a.applyGanttCascade(r.Context(), actor, spaceKey, rootID, strings.TrimSpace(req.StartDate), strings.TrimSpace(req.DueDate))
+	a.hub.Broadcast(sse.Event{
+		Type:     "item_updated",
+		SpaceKey: spaceKey,
+		ItemID:   rootID,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":             true,
+		"space_key":      spaceKey,
+		"cascaded_items": applied,
+		"count":          len(applied),
+	})
 }

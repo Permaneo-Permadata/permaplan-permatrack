@@ -5,7 +5,9 @@ import type {
   Space,
   SpaceRole,
   SpaceSchema,
+  StatusDef,
   User,
+  WorkItem,
 } from '../types/contract';
 
 /**
@@ -496,4 +498,108 @@ export function diffDaysYmd(startYmd: string, endYmd: string): number {
   const t1 = Date.UTC(y1, (m1 || 1) - 1, d1 || 1);
   const t2 = Date.UTC(y2, (m2 || 1) - 1, d2 || 1);
   return Math.round((t2 - t1) / 86400000);
+}
+
+export interface PredictiveSlaRisk {
+  level: 'breach' | 'at_risk';
+  label: 'Breach' | 'At Risk';
+  bg: string;
+  fg: string;
+  border: string;
+  reason: string;
+}
+
+/**
+ * Calcula risco preditivo de SLA / prazo para cards ativos com base em:
+ * - sla_status explícito ('breached' | 'at_risk')
+ * - data de entrega vencida ou <= 2 dias com progresso < 80%
+ * - consumo >= 75% do sla_target_hours com progresso < 80%
+ */
+export function getPredictiveSlaRisk(
+  item: WorkItem,
+  statuses?: StatusDef[]
+): PredictiveSlaRisk | null {
+  const st = statuses?.find((s) => s.key === item.status);
+  if (
+    item.status === 'DONE' ||
+    st?.sla_behavior === 'completed' ||
+    item.sla_status === 'completed' ||
+    (item.progress_breakdown?.children_count > 0 &&
+      item.progress_breakdown.done_pct >= 100)
+  ) {
+    return null;
+  }
+
+  const todayYmd = getTodayBrtYmd();
+  const dueYmd = item.due_date ? item.due_date.slice(0, 10) : '';
+  const donePct = item.progress_breakdown?.done_pct ?? 0;
+
+  if (item.sla_status === 'breached' || (dueYmd && dueYmd < todayYmd)) {
+    return {
+      level: 'breach',
+      label: 'Breach',
+      bg: '#FEE2E2',
+      fg: '#B91C1C',
+      border: '#FECACA',
+      reason:
+        dueYmd && dueYmd < todayYmd
+          ? `Prazo vencido (${formatShortDate(dueYmd)})`
+          : 'SLA estourado',
+    };
+  }
+
+  if (item.sla_target_hours > 0) {
+    const slaUsedPct =
+      (item.active_business_mins / (item.sla_target_hours * 60)) * 100;
+    if (slaUsedPct >= 100) {
+      return {
+        level: 'breach',
+        label: 'Breach',
+        bg: '#FEE2E2',
+        fg: '#B91C1C',
+        border: '#FECACA',
+        reason: `SLA de ${item.sla_target_hours}h atingido`,
+      };
+    }
+    if (slaUsedPct >= 75 && donePct < 80) {
+      return {
+        level: 'at_risk',
+        label: 'At Risk',
+        bg: '#FEF9C3',
+        fg: '#854D0E',
+        border: '#FDE047',
+        reason: `${Math.round(slaUsedPct)}% do SLA consumido com ${donePct}% concluído`,
+      };
+    }
+  }
+
+  if (item.sla_status === 'at_risk') {
+    return {
+      level: 'at_risk',
+      label: 'At Risk',
+      bg: '#FEF9C3',
+      fg: '#854D0E',
+      border: '#FDE047',
+      reason: 'SLA em risco',
+    };
+  }
+
+  if (dueYmd) {
+    const daysLeft = diffDaysYmd(todayYmd, dueYmd);
+    if (daysLeft >= 0 && daysLeft <= 2 && donePct < 80) {
+      return {
+        level: 'at_risk',
+        label: 'At Risk',
+        bg: '#FEF9C3',
+        fg: '#854D0E',
+        border: '#FDE047',
+        reason:
+          daysLeft === 0
+            ? `Vence hoje com ${donePct}% concluído`
+            : `Vence em ${daysLeft}d com ${donePct}% concluído`,
+      };
+    }
+  }
+
+  return null;
 }

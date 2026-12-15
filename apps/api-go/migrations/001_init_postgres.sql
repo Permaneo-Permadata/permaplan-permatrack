@@ -231,5 +231,42 @@ create index if not exists worklogs_space_date_idx on permatrack_worklogs (space
 create index if not exists worklogs_assignee_date_idx on permatrack_worklogs (assignee_id, work_date desc);
 create index if not exists worklogs_item_id_idx on permatrack_worklogs (item_id);
 create index if not exists worklogs_approved_by_idx on permatrack_worklogs (approved_by);
+create index if not exists users_area_idx on users (area);
+
+-- 13. Organizational Areas / Sectors (Single Sector per Collaborator)
+create table if not exists org_areas (
+    id text primary key,
+    name text not null unique,
+    description text not null default '',
+    color text not null default '#6467C1',
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+);
+
+create index if not exists org_areas_name_lower_idx on org_areas (lower(name));
+
+-- 14. Multidisciplinary Groups (Cross-Area Collaborator Selection, e.g. Campanha XPTO)
+create table if not exists org_groups (
+    id text primary key,
+    name text not null unique,
+    slug text not null unique,
+    description text not null default '',
+    color text not null default '#6467C1',
+    created_by text not null default '',
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+);
+
+create index if not exists org_groups_name_lower_idx on org_groups (lower(name));
+
+create table if not exists org_group_members (
+    group_id text not null references org_groups(id) on delete cascade,
+    user_id text not null references users(id) on delete cascade,
+    added_by text not null default '',
+    added_at timestamptz not null default now(),
+    primary key (group_id, user_id)
+);
+
+create index if not exists org_group_members_user_id_idx on org_group_members (user_id);
 
 commit;

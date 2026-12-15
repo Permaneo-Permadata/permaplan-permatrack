@@ -26,6 +26,7 @@ import {
   canCustomizeSpaceRole,
   formatHours,
   getAvatarColor,
+  getPredictiveSlaRisk,
   getPriorityMeta,
   getSemanticStatusTheme,
   getTodayBrtYmd,
@@ -42,6 +43,7 @@ const KanbanCardItem: React.FC<{
   const updateWorkItem = useAppStore((s) => s.updateWorkItem);
   const usersDirectory = useAppStore((s) => s.usersDirectory);
   const priorities = useAppStore((s) => s.schema.priorities);
+  const statuses = useAppStore((s) => s.schema.statuses);
   const flatItems = useAppStore((s) => s.flatItems);
 
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -82,6 +84,7 @@ const KanbanCardItem: React.FC<{
   const isDone = item.status === 'DONE';
   const todayYmd = getTodayBrtYmd();
   const isOverdue = !isDone && item.due_date && item.due_date < todayYmd;
+  const slaRisk = getPredictiveSlaRisk(item, statuses);
 
   const parentLabel =
     parentItem?.title || item.parent_title || item.parent_code || '';
@@ -278,7 +281,7 @@ const KanbanCardItem: React.FC<{
         </div>
       )}
 
-      {/* ZONA 3: Rodapé limpo e contido (Data de Entrega + Prioridade Dinâmica) */}
+      {/* ZONA 3: Rodapé limpo e contido (Data de Entrega + Risco SLA + Prioridade Dinâmica) */}
       <div
         className="pm-kcard-inline-bar"
         onClick={(e) => e.stopPropagation()}
@@ -295,6 +298,25 @@ const KanbanCardItem: React.FC<{
             }
           }}
         />
+
+        {slaRisk && (
+          <span
+            title={slaRisk.reason}
+            style={{
+              fontSize: 9.5,
+              fontWeight: 700,
+              padding: '2px 6px',
+              borderRadius: 999,
+              background: slaRisk.bg,
+              color: slaRisk.fg,
+              border: `1px solid ${slaRisk.border}`,
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            {slaRisk.label}
+          </span>
+        )}
 
         <select
           className="pm-kcard-inline-select"

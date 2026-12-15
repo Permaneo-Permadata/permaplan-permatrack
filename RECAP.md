@@ -2,17 +2,18 @@
 
 ## 1. Cabeçalho Executivo e Progresso Geral
 
-- **Projeto:** `SYS-PLAN-SYS-TRACK` (`PermaPlan` + `PermaTrack`)
+- **Projeto:** `SYS-PLAN-SYS-TRACK` (`PermaPlan` + `PermaTrack`) — **Arquitetura V3 Dual-Plane**
 - **Épicos / Espaços Jira Espelhados:** `PDTI` (Permadata - Plataforma de Dados V.2), `PLI` e `PTI`
-- **Responsável:** Luiz Pinheiro · Orquestração Multi-Squad Permaneo (`Backend Go`, `Frontend React/TS`, `IAOps Python`, `DevOps & ITSM Docs`)
-- **Objetivo Central:** Substituir o Jira + apontamento manual de horas por uma plataforma unificada *no-code* (Kanban, Grid, Gantt, Resumo + SLA), com cálculo determinístico `N0` de horas úteis, tempo real via `SSE` e justificativas factuais auditadas por IA (`Gemini 2.5 Flash`).
-- **Progresso Geral:** `[█████████░] 92%` *(T1–T6 100% concluídos e homologados em execução integrada E2E 7/7; aguardando aprovação do Gate 2 para deploy produtivo)*
+- **Responsável:** Luiz Pinheiro · Orquestração Dual-Plane Permaneo (`Orchestrator Carbon/Neon` + Workers `Gemini 3.8 Flash` & `Gemini 4 Hydrogen` + `N0` Python/Go)
+- **Objetivo Central:** Substituir o Jira + apontamento manual de horas por uma plataforma unificada *no-code* (Kanban, Grid, **Gantt CPM**, **Planejador IA WBS**, **Predição SLA**, Resumo + SLA), com cálculo determinístico `N0` de horas úteis, tempo real via `SSE` e justificativas factuais auditadas por IA.
+- **Progresso Geral:** `[██████████] 96%` *(Hardening P0, E2E Cross-Platform, DataOps Jira Incremental/BigQuery e Documentação V3 concluídos; pronto para Gate 2 produtivo)*
 - **Artefatos Locais:**
-  - Mapa Interativo: [mapa.html](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/mapa.html)
+  - Mapa Interativo (100% Offline): [mapa.html](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/mapa.html)
   - Contrato Único: [docs/CONTRACT.md](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/docs/CONTRACT.md)
-  - Suíte E2E Full-Stack & Launcher Local: [tests/e2e_full_stack.mjs](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/tests/e2e_full_stack.mjs) · [start-local.ps1](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/start-local.ps1)
+  - Guia Deploy VM vs Cloud Run: [deploy/cloudrun/README_DEPLOY.md](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/deploy/cloudrun/README_DEPLOY.md)
+  - Suíte E2E Full-Stack Cross-Platform: [tests/e2e_full_stack.mjs](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/tests/e2e_full_stack.mjs)
+  - DataOps `N0`: [scripts/migrate_jira.py](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/scripts/migrate_jira.py) · [scripts/export_bigquery_lineage.py](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/scripts/export_bigquery_lineage.py)
   - Governança: [README.md](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/README.md) · [DevOps.md](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/DevOps.md) · [DataOps.md](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/DataOps.md) · [IAOps.md](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/IAOps.md) · [MLOps.md](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/MLOps.md)
-  - Domínio Corporativo: `DOMINIOS/PERMANEO/` · `DOMINIOS/PERMANEO/LACUNAS.md`
 
 ---
 
@@ -20,53 +21,39 @@
 
 | ID | Tópico / Atividade | Card Jira | Progresso | Status | Entregável Técnico & Resultado Verificado |
 |---|---|---|---|---|---|
-| `T1` | Arquitetura, Benchmark `A1 vs A2` & Contrato Único | `PDTI-BASE` | `[██████████] 100%` | ✅ Concluído | [docs/CONTRACT.md](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/docs/CONTRACT.md) travado com rotas `/api/*`, RBAC e tokens `DASHBOARDS`. |
-| `T2` | Core Backend Go 1.26 + Motor `N0` SLA/Horas + Hub `SSE` | `PDTI-CORE` | `[██████████] 100%` | ✅ Concluído | `apps/api-go` (`11/11 go test PASS`, binário `15,6 MB`) com RBAC `403`, roll-up recursivo de horas, regra `422` em `BLOCKED` e stream `SSE`. |
-| `T3` | Persistência Dual PostgreSQL 16 + SQLite WAL & JSONB | `PDTI-DATA` | `[██████████] 100%` | ✅ Concluído | `001_init_postgres.sql` + SQLite WAL com auto-seed de `32` work items reais (`PDTI`/`PLI`/`PTI`) + migrador [scripts/migrate_jira.py](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/scripts/migrate_jira.py). |
-| `T4` | Frontend React 19 + Design System `DASHBOARDS` + 5 Visões | `PDTI-WEB` | `[██████████] 100%` | ✅ Concluído | `apps/web` (`tsc` 0 erros, bundle `120 kB` gzip) com Dual Theme Permaneo, Pragmatic DnD, Resumo/SLA, Kanban, Grid 9 Colunas, Gantt e `PermaTrack`. |
-| `T5` | IA do PermaTrack (`Gemini 2.5 Flash`) + Copiloto + `iaops_comum` | `PDTI-IA` | `[██████████] 100%` | ✅ Concluído | `services/ia-permatrack` (`23/23 pytest` + *Golden Evals* aprovados) com guarda `Faithfulness N0`, máscara PII e telemetria `interacoes.jsonl`. |
-| `T6` | Infraestrutura Docker, Nginx SSE, CI/CD & Homologação E2E | `PDTI-OPS` | `[██████████] 100%` | ✅ Concluído | `deploy/`, `docker-compose.yml`, `.github/workflows/ci.yml` e [tests/e2e_full_stack.mjs](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/tests/e2e_full_stack.mjs) (`7/7` suítes ao vivo aprovadas). |
-| `T7` | Aprovação Gate 2, Deploy Produtivo & Cutover Jira | `PDTI-REL` | `[████░░░░░░] 40%` | 🚦 Gate 2 | Artefatos prontos; aguardando escolha do destino de deploy (Servidor `piqueclips` vs. GCP Cloud Run + Cloud SQL) e execução da migração `--live-jira`. |
+| `T1` | Arquitetura, Benchmark `A1 vs A2` & Contrato Único | `PDTI-BASE` | `[██████████] 100%` | ✅ Concluído | [docs/CONTRACT.md](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/docs/CONTRACT.md) travado com rotas `/api/*`, IAM Google, RBAC e tokens `DASHBOARDS`. |
+| `T2` | Core Backend Go 1.26 + Motor `N0` SLA/Horas + Hub `SSE` | `PDTI-CORE` | `[██████████] 100%` | ✅ Concluído | `apps/api-go` com RBAC `403`, roll-up recursivo de horas, trava `422` em `BLOCKED` e stream `SSE`. |
+| `T3` | Persistência Dual + Jira Incremental + BigQuery Lineage | `PDTI-DATA` | `[██████████] 100%` | ✅ Concluído | `001_init_postgres.sql` + SQLite WAL + [scripts/migrate_jira.py](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/scripts/migrate_jira.py) (`--since-days`, 17 usuários) + [scripts/export_bigquery_lineage.py](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/scripts/export_bigquery_lineage.py). |
+| `T4` | Frontend React 19 + Gantt CPM + Planejador IA WBS + Predição SLA | `PDTI-WEB` | `[██████████] 100%` | ✅ Concluído | `apps/web` com Design System `DASHBOARDS`, Dual Theme, DnD, Grid, Gantt CPM, Planejador IA WBS, Predição SLA e `PermaTrack`. |
+| `T5` | IA Dual-Plane (`Gemini 3.8 Flash` + `Gemini 4 Hydrogen`) + `iaops_comum` | `PDTI-IA` | `[██████████] 100%` | ✅ Concluído | `services/ia-permatrack` com roteamento Dual-Plane (`Orchestrator Carbon/Neon`), guarda `Faithfulness N0`, máscara PII e telemetria `interacoes.jsonl`. |
+| `T6` | Hardening P0 Docker/Nginx + CI/CD + E2E Cross-Platform | `PDTI-OPS` | `[██████████] 100%` | ✅ Concluído | `docker-compose.yml` (`AUTH_MODE=production`, sem portas públicas `8090`/`8080`), Nginx não-root + headers P0, `uv` pinado, job `e2e-full-stack` no CI. |
+| `T7` | Aprovação Gate 2, Deploy Produtivo & Cutover Jira | `PDTI-REL` | `[██████░░░░] 60%` | 🚦 Gate 2 | Guia VM `piqueclips` vs Cloud Run publicado em [deploy/cloudrun/README_DEPLOY.md](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/deploy/cloudrun/README_DEPLOY.md); aguardando execução do deploy. |
 
 ---
 
 ## 3. Log Cronológico Desde a Abertura (Append-Only)
 
 - **`2026-12-08` — Benchmark Empírico `A1 vs A2` & Decisão de Arquitetura (`ADR_001`):**
-  - Comparação direta entre stack monolítica Python (`A1`) e Core `Go 1.26` + microserviço IA `Python 3.12` (`A2`).
-  - `[VERIFICADO EM benchmark A1 vs A2 2026-12-08]`: O Core Go 1.26 venceu por **`89,4x`** no cálculo determinístico `N0` de SLA/horas úteis e atingiu **`100%` de entrega estável** no teste de carga `SSE` com **184 conexões simultâneas** (`< 5ms` de latência de broadcast).
-  - Decisão travada (`ADR_001`): Separação estrita entre execução determinística/transacional (`apps/api-go`) e camada generativa/guardrails (`services/ia-permatrack`).
-- **`2026-12-08` — Congelamento do Contrato Único (`docs/CONTRACT.md`):**
-  - Definidos os 8 usuários reais da equipe Permaneo (`usr_vp`, `usr_cb`, `usr_gp`, `usr_vn`, `usr_la`, `usr_ip`, `usr_yr`, `usr_vw`), matriz RBAC (`viewer`, `edit`, `manager`, `admin`), schemas *no-code* (`statuses`, `custom_fields`), roll-up recursivo de `allocated_hours`, trava `422` para `requires_note`, e paleta `DASHBOARDS`.
-- **`2026-12-08` — Entrega da Infraestrutura, CI/CD e Governança Documental (Squad DevOps & ITSM Docs):**
-  - Criados `.gitignore` e `.env.example` sob blindagem estrita `POL-SEGREDOS`.
-  - Criados `deploy/Dockerfile.api-go` (Go 1.26 -> Alpine 3.21), `deploy/Dockerfile.ia-permatrack` (Python 3.12 slim + `uv`), `deploy/Dockerfile.web` (Node 22 -> Nginx 1.27 Alpine), `deploy/nginx.conf` (SPA fallback + `proxy_buffering off` para `SSE`) e `docker-compose.yml` orquestrando `permaplan-db`, `permaplan-ia`, `permaplan-api` e `permaplan-web`.
-  - Criado `.github/workflows/ci.yml` com `gitleaks`, `go test -race`, `ruff + pytest` e `tsc --noEmit + vite build`.
-  - Publicados `RECAP.md`, `mapa.html`, `README.md`, `DevOps.md`, `DataOps.md`, `IAOps.md` e `MLOps.md`.
+  - Core `Go 1.26` venceu por **`89,4x`** no cálculo determinístico `N0` de SLA/horas úteis e atingiu **`100%` de entrega estável** em 184 conexões `SSE` simultâneas (`< 5ms`).
+- **`2026-12-08` — IAM Google + Multi-Espaço + No-Code (`V2`):**
+  - Isolamento estrito por espaço, Main Admins imutáveis (`usr_vp`, `usr_gp`), Áreas e Grupos Multidisciplinares, 7 Status e 3 Prioridades padrão editáveis/excluíveis.
+- **`2026-12-15` — Hardening P0, E2E Cross-Platform, DataOps Warehouse & Arquitetura V3 Dual-Plane (`Gaps G13–G18`):**
+  - **Hardening P0 (`G13`):** `docker-compose.yml` alterado para `AUTH_MODE=production` e `AUTH_ALLOW_HEADER_SWITCH=false` por padrão; `8090` fechado externamente e `8080` restrito a `127.0.0.1`; `healthcheck` em `permaplan-ia` e `condition: service_healthy` em `permaplan-api`; `uv` pinado (`0.6.14`) com `.[bigquery]`; Nginx não-root (`:8080`) com `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` e `proxy_buffering off` para SSE; criado `deploy/cloudrun/README_DEPLOY.md`.
+  - **E2E Cross-Platform & CI (`G14`):** `tests/e2e_full_stack.mjs` adaptado para Linux/macOS/Windows (`IA_PYTHON_BIN`, `PERMAPLAN_API_BIN`); adicionado job `e2e-full-stack` no `.github/workflows/ci.yml` em `ubuntu-latest`.
+  - **DataOps Incremental & BigQuery (`G15`, `G16`):** `scripts/migrate_jira.py` atualizado com os 17 colaboradores oficiais e flag `--since-days`; criado `scripts/export_bigquery_lineage.py` (`N0`) para exportação NDJSON/BigQuery de `work_items`, `issue_activity_ledger` e `permatrack_worklogs`.
+  - **Documentação & Mapa V3 (`G18`):** Atualizados `RECAP.md`, `DevOps.md`, `DataOps.md`, `IAOps.md`, `MLOps.md`, `README.md` e `mapa.html` (100% offline).
 
 ---
 
 ## 4. Insights de Gargalos e Riscos Ativos
 
-1. **Buffering de `SSE` em proxies reversos:** Proxies padrão retêm chunks de `text/event-stream` e quebram atualizações em tempo real.
-   - *Como destravar:* Mantidas as diretivas `proxy_buffering off; proxy_cache off; proxy_read_timeout 86400s;` em `deploy/nginx.conf`.
-2. **Indisponibilidade ou ausência de `GEMINI_API_KEY`:** Sem chave configurada, chamadas externas ao `Gemini 2.5 Flash` falham.
-   - *Como destravar:* O `apps/api-go` implementa fallback determinístico local para cálculo de horas e justificativa estruturada quando `IA_SERVICE_URL` ou `GEMINI_API_KEY` estão indisponíveis.
-3. **Autenticação em Produção (`AUTH_MODE=production`):** O modo dev usa `AUTH_ALLOW_HEADER_SWITCH=true` (`X-User-Id`); produção exige OAuth/sessão assinada.
-   - *Como destravar:* Preencher `SESSION_SECRET`, `GOOGLE_OAUTH_CLIENT_ID` e `GOOGLE_OAUTH_CLIENT_SECRET` via cofre antes do switch para `AUTH_MODE=production`.
+1. **Buffering de `SSE` em proxies reversos:** Mantidas as diretivas `proxy_buffering off; proxy_cache off; proxy_read_timeout 86400s;` em `deploy/nginx.conf` e documentado `--timeout 3600` para Cloud Run.
+2. **Indisponibilidade ou ausência de `GEMINI_API_KEY`:** `apps/api-go` e `services/ia-permatrack` mantêm fallback determinístico `N0` local com disponibilidade de `100%`.
+3. **Autenticação em Produção (`AUTH_MODE=production`):** Defaults seguros travados no `docker-compose.yml`; preencher `SESSION_SECRET`, `GOOGLE_OAUTH_CLIENT_ID` e `GOOGLE_OAUTH_CLIENT_SECRET` via cofre antes do boot produtivo.
 
 ---
 
-## 5. Lacunas de Domínio Vinculadas
+## 5. Ponto de Retomada Literal (Próxima Ação)
 
-- **`LAC-OAUTH-PROD` (`DOMINIOS/PERMANEO/LACUNAS.md`):** Credenciais Google OAuth corporativas para `AUTH_MODE=production`.
-- **`LAC-GEMINI-KEY` (`DOMINIOS/PERMANEO/LACUNAS.md`):** Chave `GEMINI_API_KEY` de produção alocada no cofre de segredos.
-- **`LAC-OTEL-ENDPOINT` (`DOMINIOS/PERMANEO/LACUNAS.md`):** Endpoint OTLP corporativo (`OTEL_EXPORTER_OTLP_ENDPOINT`) para ingestão centralizada de spans `iaops_comum`.
-
----
-
-## 6. Ponto de Retomada Literal (Próxima Ação)
-
-- **Onde paramos:** Gate 2 — Infraestrutura Docker, Nginx SSE, pipeline CI/CD, mapa visual (`mapa.html`), `RECAP.md` e documentos de governança (`README.md`, `DevOps.md`, `DataOps.md`, `IAOps.md`, `MLOps.md`) concluídos.
-- **Próximo passo imediato:** Aprovar o **Gate 2 (Deploy & QA E2E)** e subir os 4 containers via Docker Compose para validar healthchecks, migrations PostgreSQL, stream `SSE` pelo Nginx e fluxo completo `PermaPlan + PermaTrack`.
-- **Arquivo / Comando alvo:** Executar `docker compose up -d --build` na raiz `c:\Users\luiz.pinheiro\Desktop\MAIN-V3\PROJETOS\SYS-PLAN-SYS-TRACK\`.
+- **Onde paramos:** Gaps `G13–G18` (Hardening P0, E2E Cross-Platform, DataOps BigQuery/Jira Incremental e Documentação V3 Dual-Plane) concluídos.
+- **Próximo passo imediato:** Escolher destino de produção (VM `piqueclips` vs GCP Cloud Run + Cloud SQL) seguindo [deploy/cloudrun/README_DEPLOY.md](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/deploy/cloudrun/README_DEPLOY.md) e executar `docker compose up -d --build` ou `gcloud run deploy`.

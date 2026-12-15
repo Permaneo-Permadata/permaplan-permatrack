@@ -1,8 +1,12 @@
 import type {
+  AiPlanEpicRequest,
+  AiPlanEpicResponse,
   AuditEntry,
   Comment,
   CopilotResponse,
   CustomFieldDef,
+  GanttCascadeRequest,
+  GanttCascadeResponse,
   ItemDetailResponse,
   ItemsListResponse,
   LedgerEvent,
@@ -36,15 +40,37 @@ export class ApiError extends Error {
 }
 
 const initialLoggedOut = localStorage.getItem('permaplan_logged_out') === '1';
+const isOfflineDemoEnv = import.meta.env.VITE_OFFLINE_DEMO === 'true';
 
-let currentHeaderUserId = initialLoggedOut
-  ? ''
-  : localStorage.getItem('permaplan_user_id') || 'usr_vp';
-let authToken = initialLoggedOut
-  ? ''
-  : localStorage.getItem('permaplan_token') || '';
+let currentAuthMode = 'development';
+let currentHeaderUserId =
+  initialLoggedOut || !isOfflineDemoEnv
+    ? ''
+    : localStorage.getItem('permaplan_user_id') || 'usr_vp';
+let authToken =
+  initialLoggedOut || !isOfflineDemoEnv
+    ? ''
+    : localStorage.getItem('permaplan_token') || '';
+
+export function setApiAuthMode(mode: string) {
+  currentAuthMode = mode || 'development';
+  if (currentAuthMode === 'production') {
+    authToken = '';
+    currentHeaderUserId = '';
+    localStorage.removeItem('permaplan_token');
+    localStorage.removeItem('permaplan_user_id');
+  }
+}
 
 export function setApiUserId(userId: string) {
+  if (currentAuthMode === 'production') {
+    currentHeaderUserId = '';
+    localStorage.removeItem('permaplan_user_id');
+    if (userId) {
+      localStorage.removeItem('permaplan_logged_out');
+    }
+    return;
+  }
   currentHeaderUserId = userId;
   if (userId) {
     localStorage.setItem('permaplan_user_id', userId);
@@ -59,6 +85,14 @@ export function getApiUserId(): string {
 }
 
 export function setApiAuthToken(token: string) {
+  if (currentAuthMode === 'production') {
+    authToken = '';
+    localStorage.removeItem('permaplan_token');
+    if (token) {
+      localStorage.removeItem('permaplan_logged_out');
+    }
+    return;
+  }
   authToken = token;
   if (token) {
     localStorage.setItem('permaplan_token', token);
@@ -136,11 +170,13 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = {
     Accept: 'application/json',
   };
-  if (currentHeaderUserId) {
-    headers['X-User-Id'] = currentHeaderUserId;
-  }
-  if (authToken) {
-    headers.Authorization = `Bearer ${authToken}`;
+  if (currentAuthMode !== 'production') {
+    if (currentHeaderUserId) {
+      headers['X-User-Id'] = currentHeaderUserId;
+    }
+    if (authToken) {
+      headers.Authorization = `Bearer ${authToken}`;
+    }
   }
   if (init?.body) {
     headers['Content-Type'] = 'application/json';
@@ -188,16 +224,25 @@ export const api = {
     }>('/api/me'),
 
   login: async (email: string, password: string) => {
-    const res = await requestJson<{ ok: boolean; token?: string; user: User }>(
-      '/api/auth/login',
-      {
-        method: 'POST',
-        body: JSON.stringify({ email, password }),
+    const res = await requestJson<{
+      ok: boolean;
+      token?: string;
+      auth_mode?: string;
+      user: User;
+    }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    if (res.auth_mode) {
+      setApiAuthMode(res.auth_mode);
+    }
+    if (currentAuthMode !== 'production') {
+      setApiAuthToken(res.token || '');
+      if (res.user?.id) {
+        setApiUserId(res.user.id);
       }
-    );
-    setApiAuthToken(res.token || '');
-    if (res.user?.id) {
-      setApiUserId(res.user.id);
+    } else {
+      localStorage.removeItem('permaplan_logged_out');
     }
     return res;
   },
@@ -207,16 +252,25 @@ export const api = {
     email?: string;
     name?: string;
   }) => {
-    const res = await requestJson<{ ok: boolean; token?: string; user: User }>(
-      '/api/auth/google',
-      {
-        method: 'POST',
-        body: JSON.stringify(payload),
+    const res = await requestJson<{
+      ok: boolean;
+      token?: string;
+      auth_mode?: string;
+      user: User;
+    }>('/api/auth/google', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (res.auth_mode) {
+      setApiAuthMode(res.auth_mode);
+    }
+    if (currentAuthMode !== 'production') {
+      setApiAuthToken(res.token || '');
+      if (res.user?.id) {
+        setApiUserId(res.user.id);
       }
-    );
-    setApiAuthToken(res.token || '');
-    if (res.user?.id) {
-      setApiUserId(res.user.id);
+    } else {
+      localStorage.removeItem('permaplan_logged_out');
     }
     return res;
   },
@@ -851,6 +905,24 @@ export const api = {
       {
         method: 'POST',
         body: JSON.stringify({ space_key: spaceKey, space_role: spaceRole }),
+      }
+    ),
+
+  planEpicWithAi: (spaceKey: string, payload: AiPlanEpicRequest) =>
+    requestJson<AiPlanEpicResponse>(
+      `/api/spaces/${encodeURIComponent(spaceKey)}/ai-plan-epic`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  cascadeGantt: (spaceKey: string, payload: GanttCascadeRequest) =>
+    requestJson<GanttCascadeResponse>(
+      `/api/spaces/${encodeURIComponent(spaceKey)}/gantt/cascade`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
       }
     ),
 };

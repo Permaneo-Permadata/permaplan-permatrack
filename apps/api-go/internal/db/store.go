@@ -2,10 +2,12 @@ package db
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -24,6 +26,7 @@ import (
 
 	"github.com/permaneo/permaplan-api/internal/models"
 	"github.com/permaneo/permaplan-api/internal/sla"
+	"github.com/permaneo/permaplan-api/migrations"
 )
 
 var (
@@ -67,6 +70,7 @@ func Open(ctx context.Context, databaseURL, sqlitePath string) (*Store, error) {
 			_ = conn.Close()
 			return nil, err
 		}
+		_, _ = s.DeleteExpiredSessions(ctx, time.Now().UTC())
 		return s, nil
 	}
 
@@ -114,6 +118,7 @@ func Open(ctx context.Context, databaseURL, sqlitePath string) (*Store, error) {
 		_ = conn.Close()
 		return nil, err
 	}
+	_, _ = s.DeleteExpiredSessions(ctx, time.Now().UTC())
 	return s, nil
 }
 
@@ -188,30 +193,83 @@ func shortID(prefix string) string {
 	return prefix + "_" + u[:10]
 }
 
-// HashPassword generates a salted SHA-256 hash without hardcoded secrets.
+const pbkdf2Iterations = 100000
+
+func pbkdf2SHA256(password, salt []byte, iter, keyLen int) []byte {
+	prf := func(key, data []byte) []byte {
+		h := hmac.New(sha256.New, key)
+		_, _ = h.Write(data)
+		return h.Sum(nil)
+	}
+	hashLen := sha256.Size
+	numBlocks := (keyLen + hashLen - 1) / hashLen
+	var dk []byte
+	var buf [4]byte
+	for block := 1; block <= numBlocks; block++ {
+		binary.BigEndian.PutUint32(buf[:], uint32(block))
+		h := hmac.New(sha256.New, password)
+		_, _ = h.Write(salt)
+		_, _ = h.Write(buf[:])
+		u := h.Sum(nil)
+		t := make([]byte, len(u))
+		copy(t, u)
+		for i := 2; i <= iter; i++ {
+			u = prf(password, u)
+			for j := range t {
+				t[j] ^= u[j]
+			}
+		}
+		dk = append(dk, t...)
+	}
+	return dk[:keyLen]
+}
+
+// HashPassword generates a PBKDF2-HMAC-SHA256 hash with a random 16-byte salt (100,000 iterations).
 func HashPassword(password string) string {
 	if password == "" {
 		return ""
 	}
 	salt := make([]byte, 16)
 	_, _ = rand.Read(salt)
-	saltHex := hex.EncodeToString(salt)
-	sum := sha256.Sum256([]byte(saltHex + ":" + password))
-	return "sha256$" + saltHex + "$" + hex.EncodeToString(sum[:])
+	dk := pbkdf2SHA256([]byte(password), salt, pbkdf2Iterations, 32)
+	return fmt.Sprintf("pbkdf2_sha256$%d$%s$%s", pbkdf2Iterations, hex.EncodeToString(salt), hex.EncodeToString(dk))
 }
 
-// VerifyPassword checks password against a salted SHA-256 hash in constant time.
+// VerifyPassword checks password against a PBKDF2-HMAC-SHA256 hash (or legacy salted SHA-256 hash) in constant time.
 func VerifyPassword(password, stored string) bool {
 	if password == "" || stored == "" {
 		return false
 	}
 	parts := strings.Split(stored, "$")
-	if len(parts) != 3 || parts[0] != "sha256" {
+	switch parts[0] {
+	case "pbkdf2_sha256":
+		if len(parts) != 4 {
+			return false
+		}
+		iter, err := strconv.Atoi(parts[1])
+		if err != nil || iter < 1 || iter > 10000000 {
+			return false
+		}
+		salt, err := hex.DecodeString(parts[2])
+		if err != nil || len(salt) == 0 {
+			return false
+		}
+		expected, err := hex.DecodeString(parts[3])
+		if err != nil || len(expected) == 0 {
+			return false
+		}
+		dk := pbkdf2SHA256([]byte(password), salt, iter, len(expected))
+		return subtle.ConstantTimeCompare(dk, expected) == 1
+	case "sha256":
+		if len(parts) != 3 {
+			return false
+		}
+		sum := sha256.Sum256([]byte(parts[1] + ":" + password))
+		expectedHex := hex.EncodeToString(sum[:])
+		return subtle.ConstantTimeCompare([]byte(expectedHex), []byte(parts[2])) == 1
+	default:
 		return false
 	}
-	sum := sha256.Sum256([]byte(parts[1] + ":" + password))
-	expectedHex := hex.EncodeToString(sum[:])
-	return subtle.ConstantTimeCompare([]byte(expectedHex), []byte(parts[2])) == 1
 }
 
 func (s *Store) migrateSQLite(ctx context.Context) error {
@@ -436,18 +494,11 @@ CREATE INDEX IF NOT EXISTS org_group_members_user_id_idx ON org_group_members(us
 }
 
 func (s *Store) migratePostgres(ctx context.Context) error {
-	// Locate migrations/001_init_postgres.sql or apply embedded DDL
-	candidates := []string{
-		"migrations/001_init_postgres.sql",
-		"apps/api-go/migrations/001_init_postgres.sql",
+	if strings.TrimSpace(migrations.InitPostgresSQL) == "" {
+		return errors.New("embedded migrations/001_init_postgres.sql is empty")
 	}
-	for _, p := range candidates {
-		if raw, err := os.ReadFile(p); err == nil {
-			_, execErr := s.db.ExecContext(ctx, string(raw))
-			return execErr
-		}
-	}
-	return errors.New("migrations/001_init_postgres.sql not found")
+	_, execErr := s.db.ExecContext(ctx, migrations.InitPostgresSQL)
+	return execErr
 }
 
 // ============================================================================
@@ -536,6 +587,16 @@ func (s *Store) ListUsers(ctx context.Context, activeOnly bool) ([]models.User, 
 		out = append(out, u)
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error) {
+	q := s.rebind(`DELETE FROM sessions WHERE expires_at <= ?`)
+	res, err := s.db.ExecContext(ctx, q, formatTimeUTC(now))
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
 }
 
 func (s *Store) CreateSession(ctx context.Context, token, userID string, expiresAt time.Time) error {
@@ -1310,28 +1371,119 @@ func (s *Store) GetItemDetail(ctx context.Context, itemIDOrCode string, now time
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	_, tree, _, _, err := s.ListSpaceItems(ctx, spaceKey, "", "", "", "", now)
+	_, behaviors, err := s.loadSpaceBehaviors(ctx, spaceKey)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
 
+	q := s.rebind(`
+		SELECT
+			w.id, w.space_key, w.code, w.parent_id, w.level, w.item_type,
+			w.title, w.description, w.area, COALESCE(w.assignee_id, ''),
+			COALESCE(u.name, ''), COALESCE(u.initials, ''),
+			w.status, w.priority, w.lexorank, w.start_date, w.due_date,
+			w.estimated_hours, w.direct_hours, w.sla_target_hours,
+			w.active_business_mins, w.blocked_business_mins, w.status_changed_at,
+			w.blocked_reason, w.custom_values, w.dependencies,
+			w.created_at, w.updated_at
+		FROM work_items w
+		LEFT JOIN users u ON u.id = w.assignee_id
+		WHERE w.space_key = ? AND w.archived_at IS NULL
+		  AND (
+			w.id = ?
+			OR w.parent_id = ?
+			OR w.parent_id IN (SELECT id FROM work_items WHERE parent_id = ? AND archived_at IS NULL)
+		  )
+		ORDER BY w.lexorank ASC, w.code ASC
+	`)
+	rows, err := s.db.QueryContext(ctx, q, spaceKey, realID, realID, realID)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	defer rows.Close()
+
+	rawItems := make([]*models.WorkItem, 0, 8)
+	origLevels := make(map[string]int, 8)
+	for rows.Next() {
+		var it models.WorkItem
+		var parentNull sql.NullString
+		var statusChangedRaw, createdRaw, updatedRaw any
+		var customRaw, depsRaw string
+
+		if err := rows.Scan(
+			&it.ID, &it.SpaceKey, &it.Code, &parentNull, &it.Level, &it.ItemType,
+			&it.Title, &it.Description, &it.Area, &it.AssigneeID,
+			&it.AssigneeName, &it.AssigneeInitials,
+			&it.Status, &it.Priority, &it.Lexorank, &it.StartDate, &it.DueDate,
+			&it.EstimatedHours, &it.DirectHours, &it.SLATargetHours,
+			&it.ActiveBusinessMins, &it.BlockedBusinessMins, &statusChangedRaw,
+			&it.BlockedReason, &customRaw, &depsRaw,
+			&createdRaw, &updatedRaw,
+		); err != nil {
+			return nil, nil, nil, nil, err
+		}
+		if parentNull.Valid && parentNull.String != "" {
+			pid := parentNull.String
+			it.ParentID = &pid
+		}
+		it.StatusChangedAt = scanTimeStr(statusChangedRaw)
+		it.CreatedAt = scanTimeStr(createdRaw)
+		it.UpdatedAt = scanTimeStr(updatedRaw)
+
+		it.CustomValues = map[string]any{}
+		_ = json.Unmarshal([]byte(customRaw), &it.CustomValues)
+		if it.CustomValues == nil {
+			it.CustomValues = map[string]any{}
+		}
+		it.Dependencies = []string{}
+		_ = json.Unmarshal([]byte(depsRaw), &it.Dependencies)
+		if it.Dependencies == nil {
+			it.Dependencies = []string{}
+		}
+
+		changedAt := parseTimeOrZero(it.StatusChangedAt)
+		if !changedAt.IsZero() && now.After(changedAt) {
+			delta := sla.BusinessMinutesBetween(changedAt, now)
+			switch behaviors[it.Status] {
+			case "active", "review":
+				it.ActiveBusinessMins += delta
+			case "paused":
+				it.BlockedBusinessMins += delta
+			}
+		}
+
+		origLevels[it.ID] = it.Level
+		rawItems = append(rawItems, &it)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, nil, nil, err
+	}
+
+	refDate := now.In(sla.BRTLocation()).Format("2006-01-02")
+	_, tree, _ := sla.BuildTreeAndRollup(rawItems, behaviors, refDate)
 	var found *models.WorkItem
 	var searchDFS func(nodes []*models.WorkItem)
 	searchDFS = func(nodes []*models.WorkItem) {
 		for _, n := range nodes {
+			if origLvl, ok := origLevels[n.ID]; ok {
+				n.Level = origLvl
+			}
 			if n.ID == realID {
 				found = n
-				return
 			}
 			searchDFS(n.Children)
-			if found != nil {
-				return
-			}
 		}
 	}
 	searchDFS(tree)
 	if found == nil {
 		return nil, nil, nil, nil, ErrNotFound
+	}
+	if found.ParentID != nil && *found.ParentID != "" {
+		var pCode, pTitle string
+		if err := s.db.QueryRowContext(ctx, s.rebind(`SELECT code, title FROM work_items WHERE id = ?`), *found.ParentID).Scan(&pCode, &pTitle); err == nil {
+			found.ParentCode = pCode
+			found.ParentTitle = pTitle
+		}
 	}
 
 	comments, err := s.listItemComments(ctx, realID)
@@ -1516,13 +1668,11 @@ func (s *Store) CreateWorkItem(ctx context.Context, actor *models.User, spaceKey
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var seq int64
-	if err := tx.QueryRowContext(ctx, s.rebind(`SELECT next_seq FROM spaces WHERE key = ?`), sp.Key).Scan(&seq); err != nil {
+	var newNextSeq int64
+	if err := tx.QueryRowContext(ctx, s.rebind(`UPDATE spaces SET next_seq = next_seq + 1 WHERE key = ? RETURNING next_seq`), sp.Key).Scan(&newNextSeq); err != nil {
 		return nil, err
 	}
-	if _, err := tx.ExecContext(ctx, s.rebind(`UPDATE spaces SET next_seq = ? WHERE key = ?`), seq+1, sp.Key); err != nil {
-		return nil, err
-	}
+	seq := newNextSeq - 1
 
 	var rank float64
 	if p.Lexorank != nil {

@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,6 +18,7 @@ import (
 
 type IAClient struct {
 	baseURL    string
+	timeout    time.Duration
 	httpClient *http.Client
 }
 
@@ -23,10 +27,18 @@ func NewIAClient(baseURL string) *IAClient {
 	if baseURL == "" {
 		baseURL = "http://127.0.0.1:8090"
 	}
+	timeoutSec := 15
+	if raw := strings.TrimSpace(os.Getenv("IA_TIMEOUT_SECONDS")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 && parsed <= 120 {
+			timeoutSec = parsed
+		}
+	}
+	timeout := time.Duration(timeoutSec) * time.Second
 	return &IAClient{
 		baseURL: baseURL,
+		timeout: timeout,
 		httpClient: &http.Client{
-			Timeout: 4 * time.Second,
+			Timeout: timeout,
 		},
 	}
 }
@@ -39,7 +51,7 @@ type CopilotResponse struct {
 }
 
 func (c *IAClient) JustifyWorklog(ctx context.Context, cand db.WorklogCandidate, assignee *models.User, targetDate string) (string, string) {
-	reqCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	reqCtx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 
 	assigneeName := cand.Item.AssigneeName
@@ -130,28 +142,84 @@ func buildDeterministicWorklogJustification(cand db.WorklogCandidate, targetDate
 	return b.String()
 }
 
-func (c *IAClient) CopilotAsk(ctx context.Context, spaceKey, question string, flatItems []*models.WorkItem, overview *models.OverviewResponse) CopilotResponse {
-	start := time.Now()
-	reqCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
+type compactCopilotItem struct {
+	Code           string  `json:"code"`
+	Title          string  `json:"title"`
+	ItemType       string  `json:"item_type"`
+	Status         string  `json:"status"`
+	SLAStatus      string  `json:"sla_status"`
+	AssigneeName   string  `json:"assignee_name"`
+	Area           string  `json:"area"`
+	AllocatedHours float64 `json:"allocated_hours"`
+	EstimatedHours float64 `json:"estimated_hours"`
+	BlockedReason  string  `json:"blocked_reason,omitempty"`
+}
 
-	type compactItem struct {
-		Code           string  `json:"code"`
-		Title          string  `json:"title"`
-		ItemType       string  `json:"item_type"`
-		Status         string  `json:"status"`
-		SLAStatus      string  `json:"sla_status"`
-		AssigneeName   string  `json:"assignee_name"`
-		Area           string  `json:"area"`
-		AllocatedHours float64 `json:"allocated_hours"`
-		EstimatedHours float64 `json:"estimated_hours"`
-		BlockedReason  string  `json:"blocked_reason,omitempty"`
+func truncateStr(s string, max int) string {
+	if len(s) <= max {
+		return s
 	}
-	compact := make([]compactItem, 0, len(flatItems))
+	if max <= 3 {
+		return s[:max]
+	}
+	return s[:max-3] + "..."
+}
+
+func sliceRelevantCopilotItems(question string, flatItems []*models.WorkItem) []compactCopilotItem {
+	const maxItems = 30
+	const maxEstimatedTokens = 900 // ~3600 bytes JSON
+
+	qLower := strings.ToLower(question)
+	type scoredItem struct {
+		it    *models.WorkItem
+		score int
+	}
+	scored := make([]scoredItem, 0, len(flatItems))
 	for _, it := range flatItems {
-		compact = append(compact, compactItem{
+		sc := 0
+		if qLower != "" {
+			if it.Code != "" && strings.Contains(qLower, strings.ToLower(it.Code)) {
+				sc += 100
+			}
+			for _, tok := range strings.Fields(qLower) {
+				if len(tok) >= 3 && strings.Contains(strings.ToLower(it.Title), tok) {
+					sc += 20
+					break
+				}
+			}
+		}
+		if it.SLAStatus == "breached" {
+			sc += 50
+		} else if it.SLAStatus == "at_risk" {
+			sc += 35
+		}
+		if it.Status == "BLOCKED" {
+			sc += 40
+		} else if it.Status == "IN_PROGRESS" || it.Status == "VALIDATION" {
+			sc += 25
+		} else if it.Status != "DONE" {
+			sc += 10
+		}
+		if it.ItemType == "Epic" {
+			sc += 15
+		}
+		scored = append(scored, scoredItem{it: it, score: sc})
+	}
+	sort.SliceStable(scored, func(i, j int) bool {
+		return scored[i].score > scored[j].score
+	})
+
+	limit := len(scored)
+	if limit > maxItems {
+		limit = maxItems
+	}
+	compact := make([]compactCopilotItem, 0, limit)
+	approxBytes := 2
+	for i := 0; i < limit; i++ {
+		it := scored[i].it
+		ci := compactCopilotItem{
 			Code:           it.Code,
-			Title:          it.Title,
+			Title:          truncateStr(it.Title, 80),
 			ItemType:       it.ItemType,
 			Status:         it.Status,
 			SLAStatus:      it.SLAStatus,
@@ -159,9 +227,24 @@ func (c *IAClient) CopilotAsk(ctx context.Context, spaceKey, question string, fl
 			Area:           it.Area,
 			AllocatedHours: it.AllocatedHours,
 			EstimatedHours: it.EstimatedHours,
-			BlockedReason:  it.BlockedReason,
-		})
+			BlockedReason:  truncateStr(it.BlockedReason, 80),
+		}
+		b, _ := json.Marshal(ci)
+		if len(compact) > 0 && (approxBytes+len(b)+1)/4 > maxEstimatedTokens {
+			break
+		}
+		approxBytes += len(b) + 1
+		compact = append(compact, ci)
 	}
+	return compact
+}
+
+func (c *IAClient) CopilotAsk(ctx context.Context, spaceKey, question string, flatItems []*models.WorkItem, overview *models.OverviewResponse) CopilotResponse {
+	start := time.Now()
+	reqCtx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	compact := sliceRelevantCopilotItems(question, flatItems)
 
 	payload := map[string]any{
 		"space_key":     spaceKey,
@@ -316,7 +399,7 @@ type WorkspaceSyncPayload struct {
 }
 
 func (c *IAClient) FetchWorkspaceDirectory(ctx context.Context) (*WorkspaceSyncPayload, error) {
-	reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	reqCtx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, c.baseURL+"/v1/workspace/directory", bytes.NewReader([]byte("{}")))
@@ -324,8 +407,7 @@ func (c *IAClient) FetchWorkspaceDirectory(ctx context.Context) (*WorkspaceSyncP
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: 20 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("serviço de diretório indisponível (%s): %w", c.baseURL, err)
 	}
@@ -346,4 +428,199 @@ func (c *IAClient) FetchWorkspaceDirectory(ctx context.Context) (*WorkspaceSyncP
 		return nil, err
 	}
 	return &out, nil
+}
+
+type EpicWBSTask struct {
+	Title          string   `json:"title"`
+	Description    string   `json:"description"`
+	ItemType       string   `json:"item_type"`
+	EstimatedHours float64  `json:"estimated_hours"`
+	Priority       string   `json:"priority"`
+	Subtasks       []string `json:"subtasks,omitempty"`
+}
+
+type EpicPlanResponse struct {
+	SpaceKey       string        `json:"space_key"`
+	EpicTitle      string        `json:"epic_title"`
+	Summary        string        `json:"summary"`
+	TotalEstHours  float64       `json:"total_estimated_hours"`
+	Tasks          []EpicWBSTask `json:"tasks"`
+	IASource       string        `json:"ia_source"`
+	LatencyMs      int64         `json:"latency_ms"`
+}
+
+func (c *IAClient) PlanEpicWBS(ctx context.Context, spaceKey, title, description, area string, targetHours float64) *EpicPlanResponse {
+	start := time.Now()
+	reqCtx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	payload := map[string]any{
+		"space_key":       spaceKey,
+		"title":           title,
+		"description":     description,
+		"area":            area,
+		"estimated_hours": targetHours,
+	}
+	if rawBody, err := json.Marshal(payload); err == nil {
+		if req, reqErr := http.NewRequestWithContext(reqCtx, http.MethodPost, c.baseURL+"/v1/plan/breakdown-epic", bytes.NewReader(rawBody)); reqErr == nil {
+			req.Header.Set("Content-Type", "application/json")
+			if resp, doErr := c.httpClient.Do(req); doErr == nil {
+				defer resp.Body.Close()
+				if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+					var parsed EpicPlanResponse
+					if json.NewDecoder(resp.Body).Decode(&parsed) == nil && len(parsed.Tasks) > 0 {
+						parsed.SpaceKey = spaceKey
+						if parsed.EpicTitle == "" {
+							parsed.EpicTitle = title
+						}
+						parsed.IASource = "ia-permatrack"
+						if parsed.LatencyMs <= 0 {
+							parsed.LatencyMs = time.Since(start).Milliseconds()
+						}
+						return &parsed
+					}
+				}
+			}
+		}
+	}
+
+	if targetHours <= 0 {
+		targetHours = 24.0
+	}
+	t1 := float64(int(targetHours*0.25*10)) / 10
+	t2 := float64(int(targetHours*0.50*10)) / 10
+	t3 := float64(int((targetHours-t1-t2)*10)) / 10
+	return &EpicPlanResponse{
+		SpaceKey:      spaceKey,
+		EpicTitle:     title,
+		Summary:       fmt.Sprintf("WBS determinístico N0 gerado para '%s' (%s).", title, area),
+		TotalEstHours: targetHours,
+		Tasks: []EpicWBSTask{
+			{
+				Title:          "Refinamento Técnico & Critérios de Aceite",
+				Description:    "Levantamento de requisitos, contratos e dependências para " + title,
+				ItemType:       "Task",
+				EstimatedHours: t1,
+				Priority:       "medium",
+				Subtasks:       []string{"Validar escopo e dependências", "Definir critérios de homologação"},
+			},
+			{
+				Title:          "Implementação Principal & Integração",
+				Description:    "Execução técnica core e testes unitários/integração",
+				ItemType:       "Story",
+				EstimatedHours: t2,
+				Priority:       "high",
+				Subtasks:       []string{"Desenvolvimento core", "Testes automatizados e revisão"},
+			},
+			{
+				Title:          "Homologação, Observabilidade & Rollout",
+				Description:    "Validação em staging, telemetria e publicação controlada",
+				ItemType:       "Task",
+				EstimatedHours: t3,
+				Priority:       "medium",
+				Subtasks:       []string{"Checklist QA & rollback", "Deploy e monitoramento"},
+			},
+		},
+		IASource:  "n0-deterministic-fallback",
+		LatencyMs: time.Since(start).Milliseconds(),
+	}
+}
+
+type SLARiskItem struct {
+	ItemID          string  `json:"item_id"`
+	Code            string  `json:"code"`
+	Title           string  `json:"title"`
+	Status          string  `json:"status"`
+	SLAStatus       string  `json:"sla_status"`
+	RiskScore       float64 `json:"risk_score"`
+	RiskLevel       string  `json:"risk_level"`
+	Reason          string  `json:"reason"`
+	RecommendedNext string  `json:"recommended_action"`
+}
+
+type SLARiskResponse struct {
+	SpaceKey  string        `json:"space_key"`
+	Items     []SLARiskItem `json:"items"`
+	IASource  string        `json:"ia_source"`
+	LatencyMs int64         `json:"latency_ms"`
+}
+
+func (c *IAClient) PredictSLARisk(ctx context.Context, spaceKey string, items []*models.WorkItem) *SLARiskResponse {
+	start := time.Now()
+	reqCtx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	compact := sliceRelevantCopilotItems("sla risk breached blocked", items)
+	payload := map[string]any{
+		"space_key": spaceKey,
+		"items":     compact,
+	}
+	if rawBody, err := json.Marshal(payload); err == nil {
+		if req, reqErr := http.NewRequestWithContext(reqCtx, http.MethodPost, c.baseURL+"/v1/predict/sla-risk", bytes.NewReader(rawBody)); reqErr == nil {
+			req.Header.Set("Content-Type", "application/json")
+			if resp, doErr := c.httpClient.Do(req); doErr == nil {
+				defer resp.Body.Close()
+				if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+					var parsed SLARiskResponse
+					if json.NewDecoder(resp.Body).Decode(&parsed) == nil && parsed.Items != nil {
+						parsed.SpaceKey = spaceKey
+						parsed.IASource = "ia-permatrack"
+						if parsed.LatencyMs <= 0 {
+							parsed.LatencyMs = time.Since(start).Milliseconds()
+						}
+						return &parsed
+					}
+				}
+			}
+		}
+	}
+
+	riskItems := make([]SLARiskItem, 0, len(items))
+	for _, it := range items {
+		if it.Status == "DONE" {
+			continue
+		}
+		score := 0.15
+		level := "low"
+		reason := "Consumo de SLA dentro da janela esperada."
+		next := "Manter cadência atual."
+		if it.SLAStatus == "breached" {
+			score = 0.95
+			level = "critical"
+			reason = fmt.Sprintf("SLA estourado (%.1fh / meta %.1fh).", it.AllocatedHours, it.SLATargetHours)
+			next = "Priorizar desbloqueio e reavaliar escopo/prazo."
+		} else if it.SLAStatus == "at_risk" {
+			score = 0.75
+			level = "high"
+			reason = fmt.Sprintf("Consumo próximo ao limite (%.1fh / meta %.1fh).", it.AllocatedHours, it.SLATargetHours)
+			next = "Acompanhar entrega diária para evitar estouro."
+		} else if it.Status == "BLOCKED" {
+			score = 0.70
+			level = "high"
+			reason = "Item em BLOCKED aguardando resolução de impedimento."
+			next = "Escalar impedimento registrado no ledger."
+		}
+		if score >= 0.5 {
+			riskItems = append(riskItems, SLARiskItem{
+				ItemID:          it.ID,
+				Code:            it.Code,
+				Title:           it.Title,
+				Status:          it.Status,
+				SLAStatus:       it.SLAStatus,
+				RiskScore:       score,
+				RiskLevel:       level,
+				Reason:          reason,
+				RecommendedNext: next,
+			})
+		}
+	}
+	sort.SliceStable(riskItems, func(i, j int) bool {
+		return riskItems[i].RiskScore > riskItems[j].RiskScore
+	})
+	return &SLARiskResponse{
+		SpaceKey:  spaceKey,
+		Items:     riskItems,
+		IASource:  "n0-deterministic-fallback",
+		LatencyMs: time.Since(start).Milliseconds(),
+	}
 }

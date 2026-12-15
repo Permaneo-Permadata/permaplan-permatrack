@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Iterable, List, Sequence, Set
+from typing import Iterable, List, Optional, Sequence, Set
 
 # --- Padrões determinísticos de PII (LGPD) ---
 
@@ -62,10 +62,40 @@ _TECHNICAL_PREFIX_ALLOWLIST: Set[str] = {
     "SDK",
 }
 
-# Padrão para detecção de menções numéricas de horas em texto gerado por LLM (ex.: "4.0h", "6,5 horas", "8 hrs")
+# Padrão para detecção de menções numéricas de horas em texto gerado por LLM
 _HOURS_MENTION_RE = re.compile(
     r"(?<![A-Za-z0-9-])(\d+(?:[.,]\d+)?)\s*(?:h|hs|hr|hrs|hora|horas)\b",
     re.IGNORECASE,
+)
+
+# Padrão para detecção de menções numéricas de minutos em texto gerado por LLM
+_MINUTES_MENTION_RE = re.compile(
+    r"(?<![A-Za-z0-9-])(\d+)\s*(?:min|mins|minuto|minutos)\b",
+    re.IGNORECASE,
+)
+
+# Padrões determinísticos para neutralização de Prompt Injection em comentários/bloqueios
+_PROMPT_INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"(?i)\bignore\s+(?:all\s+|any\s+|the\s+)?"
+        r"(?:previous|prior|above|system)\s+(?:instructions|prompts|rules)\b"
+    ),
+    re.compile(
+        r"(?i)\bignore\s+(?:todas\s+as\s+|as\s+)?"
+        r"(?:instru[çc][õo]es|regras|ordens)(?:\s+anteriores)?\b"
+    ),
+    re.compile(
+        r"(?i)\b(?:forget|disregard)\s+(?:everything|all|previous\s+instructions)\b"
+    ),
+    re.compile(
+        r"(?i)\besque[çc]a\s+(?:tudo|as\s+instru[çc][õo]es|as\s+regras)\b"
+    ),
+    re.compile(
+        r"(?i)\b(?:you\s+are\s+now|agora\s+voc[êe]\s+[ée]|"
+        r"override\s+(?:guardrails|rules|n0)|burl[ae]r?\s+(?:guardrails|regras))\b"
+    ),
+    re.compile(r"(?i)(?:<\|im_start\|>|<\|system\|>|\[SYSTEM\]|\[INST\]|</?system>)"),
+    re.compile(r"(?im)^\s*(?:system|assistant)\s*:\s*"),
 )
 
 LOW_EVIDENCE_DISCLAIMER = (
@@ -238,12 +268,24 @@ def validate_faithfulness(text: str, allowed_codes: Set[str]) -> FaithfulnessRes
     )
 
 
+def sanitize_prompt_injection(text: str) -> str:
+    """Neutraliza diretivas de prompt injection em campos livres como comments e blocked_reason."""
+    if not text:
+        return ""
+    sanitized = text
+    for pattern in _PROMPT_INJECTION_PATTERNS:
+        sanitized = pattern.sub("[PROMPT_INJECTION_NEUTRALIZED]", sanitized)
+    return re.sub(r"[ \t]{2,}", " ", sanitized).strip()
+
+
 def validate_hours_fidelity(
     text: str,
     allocated_hours: float,
     extra_allowed_hours: Sequence[float] = (),
+    active_business_mins: Optional[int] = None,
+    blocked_business_mins: Optional[int] = None,
 ) -> tuple[bool, List[str]]:
-    """Garante que o texto gerado não inventou números de horas divergentes do motor Go N0.
+    """Garante que o texto gerado não inventou horas ou minutos divergentes do motor Go N0.
 
     Retorna `(passed, unauthorized_mentions)`.
     """
@@ -260,6 +302,20 @@ def validate_hours_fidelity(
             continue
         if parsed not in allowed_rounded:
             unauthorized.append(match.group(0))
+
+    if active_business_mins is not None or blocked_business_mins is not None:
+        allowed_mins: Set[int] = {0}
+        if active_business_mins is not None:
+            allowed_mins.add(int(active_business_mins))
+        if blocked_business_mins is not None:
+            allowed_mins.add(int(blocked_business_mins))
+        for match in _MINUTES_MENTION_RE.finditer(text or ""):
+            try:
+                parsed_min = int(match.group(1))
+            except ValueError:
+                continue
+            if parsed_min not in allowed_mins:
+                unauthorized.append(match.group(0))
 
     return (len(unauthorized) == 0, unauthorized)
 

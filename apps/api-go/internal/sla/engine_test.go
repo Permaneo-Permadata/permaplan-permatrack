@@ -122,3 +122,22 @@ func TestBuildTreeAndRollup_ThreeLevelsAndProgress(t *testing.T) {
 		t.Fatalf("expected progress breakdown to sum to 100%%, got %+v", pb)
 	}
 }
+
+func TestCascadeGanttDates_ShiftsDependentsDeterministically(t *testing.T) {
+	items := []*models.WorkItem{
+		{ID: "wi_1", Code: "PDTI-1", StartDate: "2026-12-01", DueDate: "2026-12-05"},
+		{ID: "wi_2", Code: "PDTI-2", StartDate: "2026-12-06", DueDate: "2026-12-08", Dependencies: []string{"wi_1"}},
+		{ID: "wi_3", Code: "PDTI-3", StartDate: "2026-12-09", DueDate: "2026-12-10", Dependencies: []string{"PDTI-2"}},
+	}
+
+	updates := CascadeGanttDates(items, "wi_1", "2026-12-03", "2026-12-10")
+	if len(updates) != 2 {
+		t.Fatalf("expected 2 cascaded updates, got %d (%+v)", len(updates), updates)
+	}
+	if updates[0].ItemID != "wi_2" || updates[0].StartDate != "2026-12-11" || updates[0].DueDate != "2026-12-13" {
+		t.Fatalf("unexpected wi_2 cascade: %+v", updates[0])
+	}
+	if updates[1].ItemID != "wi_3" || updates[1].StartDate != "2026-12-14" || updates[1].DueDate != "2026-12-15" {
+		t.Fatalf("unexpected wi_3 cascade: %+v", updates[1])
+	}
+}

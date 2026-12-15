@@ -20,6 +20,7 @@ import {
   formatDateTime,
   formatHours,
   getAvatarColor,
+  getPredictiveSlaRisk,
   getSemanticStatusTheme,
   getTodayBrtYmd,
   getTypeBadge,
@@ -356,6 +357,29 @@ const DraggableGridRow: React.FC<{
                 if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
               }}
             />
+
+            {(() => {
+              const slaRisk = getPredictiveSlaRisk(item, statuses);
+              if (!slaRisk) return null;
+              return (
+                <span
+                  title={slaRisk.reason}
+                  style={{
+                    fontSize: 9.5,
+                    fontWeight: 700,
+                    padding: '2px 6px',
+                    borderRadius: 999,
+                    background: slaRisk.bg,
+                    color: slaRisk.fg,
+                    border: `1px solid ${slaRisk.border}`,
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                  }}
+                >
+                  {slaRisk.label}
+                </span>
+              );
+            })()}
 
             <button
               type="button"

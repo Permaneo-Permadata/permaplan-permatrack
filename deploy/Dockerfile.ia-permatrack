@@ -7,7 +7,8 @@ WORKDIR /app
 
 RUN useradd --create-home --uid 10001 appuser
 
-COPY services/ia-permatrack/pyproject.toml services/ia-permatrack/uv.lock* ./
+COPY services/ia-permatrack/pyproject.toml services/ia-permatrack/README.md services/ia-permatrack/uv.lock* ./
+COPY services/ia-permatrack/app ./app
 RUN uv pip install --system --no-cache ".[bigquery]"
 
 COPY services/ia-permatrack/ ./

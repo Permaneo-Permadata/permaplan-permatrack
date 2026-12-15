@@ -1,0 +1,41 @@
+steps:
+  - id: build-ia
+    name: gcr.io/cloud-builders/docker
+    waitFor: ['-']
+    args:
+      - build
+      - -f
+      - deploy/Dockerfile.ia-permatrack
+      - -t
+      - southamerica-east1-docker.pkg.dev/${PROJECT_ID}/permaplan/permaplan-ia:${_TAG}
+      - .
+
+  - id: build-api
+    name: gcr.io/cloud-builders/docker
+    waitFor: ['-']
+    args:
+      - build
+      - -f
+      - deploy/Dockerfile.api-go
+      - -t
+      - southamerica-east1-docker.pkg.dev/${PROJECT_ID}/permaplan/permaplan-api:${_TAG}
+      - .
+
+  - id: build-web
+    name: gcr.io/cloud-builders/docker
+    waitFor: ['-']
+    args:
+      - build
+      - -f
+      - deploy/Dockerfile.web
+      - -t
+      - southamerica-east1-docker.pkg.dev/${PROJECT_ID}/permaplan/permaplan-web:${_TAG}
+      - .
+
+images:
+  - southamerica-east1-docker.pkg.dev/${PROJECT_ID}/permaplan/permaplan-ia:${_TAG}
+  - southamerica-east1-docker.pkg.dev/${PROJECT_ID}/permaplan/permaplan-api:${_TAG}
+  - southamerica-east1-docker.pkg.dev/${PROJECT_ID}/permaplan/permaplan-web:${_TAG}
+
+substitutions:
+  _TAG: v3

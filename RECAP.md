@@ -6,7 +6,7 @@
 - **Épicos / Espaços Jira Espelhados:** `PDTI` (Permadata - Plataforma de Dados V.2), `PLI` e `PTI`
 - **Responsável:** Luiz Pinheiro · Orquestração Dual-Plane Permaneo (`Orchestrator Carbon/Neon` + Workers `Gemini 3.8 Flash` & `Gemini 4 Hydrogen` + `N0` Python/Go)
 - **Objetivo Central:** Substituir o Jira + apontamento manual de horas por uma plataforma unificada *no-code* (Kanban, Grid, **Gantt CPM**, **Planejador IA WBS**, **Predição SLA**, Resumo + SLA), com cálculo determinístico `N0` de horas úteis, tempo real via `SSE` e justificativas factuais auditadas por IA.
-- **Progresso Geral:** `[██████████] 100%` *(Em produção no GCP Cloud Run `us-east1` — revisão `v4.1` Notebook-First + F1–F6 + 159 usuários Workspace + PostgreSQL 16 `permaplan-pg-us`)*
+- **Progresso Geral:** `[██████████] 100%` *(Em produção no GCP Cloud Run `us-east1` — revisão `v4.1` Notebook-First + F1–F6 + 159 usuários Workspace + PostgreSQL 16 `permaplan-pg-useast1`)*
 - **Artefatos Locais:**
   - Mapa Interativo (100% Offline): [mapa.html](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/mapa.html)
   - Contrato Único: [docs/CONTRACT.md](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/docs/CONTRACT.md)
@@ -27,7 +27,7 @@
 | `T4` | Frontend React 19 + Gantt CPM + Planejador IA WBS + Predição SLA | `PDTI-WEB` | `[██████████] 100%` | ✅ Concluído | `apps/web` com Design System `DASHBOARDS`, Dual Theme, DnD, Grid, Gantt CPM, Planejador IA WBS, Predição SLA, `PermaTrack` e layout Notebook-First (`v4.1`). |
 | `T5` | IA Dual-Plane (`Gemini 3.8 Flash` + `Gemini 4 Hydrogen`) + `iaops_comum` | `PDTI-IA` | `[██████████] 100%` | ✅ Concluído | `services/ia-permatrack` com roteamento Dual-Plane (`Orchestrator Carbon/Neon`), guarda `Faithfulness N0`, máscara PII e telemetria `interacoes.jsonl`. |
 | `T6` | Hardening P0 Docker/Nginx + CI/CD + E2E Cross-Platform | `PDTI-OPS` | `[██████████] 100%` | ✅ Concluído | `docker-compose.yml` (`AUTH_MODE=production`, sem portas públicas `8090`/`8080`), Nginx não-root + headers P0, `uv` pinado, job `e2e-full-stack` no CI (`5/5` verde). |
-| `T7` | Aprovação Gate 2, Deploy Produtivo & Cutover `us-east1` | `PDTI-REL` | `[██████████] 100%` | ✅ Concluído | Stack migrada e ativa em **`us-east1`** (`permaplan-web-00004-vdk` `:v4.1`, `permaplan-api-00003-g9m`, `permaplan-ia-00002-9zn`, `permaplan-pg-us`); recursos legados de `southamerica-east1` removidos. |
+| `T7` | Aprovação Gate 2, Deploy Produtivo & Cutover `us-east1` | `PDTI-REL` | `[██████████] 100%` | ✅ Concluído | Stack migrada e ativa em **`us-east1`** (`permaplan-web-00004-vdk` `:v4.1`, `permaplan-api-00005-hlm`, `permaplan-ia-00002-9zn`, `permaplan-pg-useast1`); recursos legados de `southamerica-east1` e instância duplicada `permaplan-pg-us` removidos. |
 
 ---
 
@@ -49,7 +49,7 @@
   - **Infra & Ponte App Profissional (`T4`):** `deploy/nginx.conf` atualizado com headers de cache PWA (`no-cache` em `/sw.js`) e publicada `docs/ADR_002_MOBILE_STRATEGY.md` preparando o terreno para o futuro App Profissional (`Nível 4/5`). Homologação `tsc`, `vite build` e E2E (`10/10`) aprovadas.
 - **`2026-12-15` — Promoção Harnaissance `F1–F6`, Migração `us-east1` (`v4`) & Ergonomia Notebook-First (`v4.1`):**
   - **Harnaissance `F1–F6` (`dce9321` / `ccb84d5`):** Promovidos Copiloto Unificado com `ACTIONS:` + Planejar Épico (`F1`), Planner IA de Card + DoD (`F2`), Combined Board Multi-Espaço & Grupos (`F3`), Preditor de Conflitos/Sobrecarga `N0` (`F4`), Webhook PR/Agent Run (`F5`), e Hardening JWKS + Anti-CSRF `withOriginGuard` + FinOps 24h (`F6`).
-  - **Migração Completa para `us-east1` (`8ca0c7b` / `0205209` / `29dd253`):** Provisionados Artifact Registry `us-east1`, Cloud SQL `permaplan-pg-us` (PostgreSQL 16 com dump importado de `permaplan-pg`), Secret `permaplan-db-url-us`, e publicados `permaplan-ia` (`https://permaplan-ia-l3zofmrjxa-ue.a.run.app`), `permaplan-api` (`https://permaplan-api-l3zofmrjxa-ue.a.run.app`) e `permaplan-web` (`https://permaplan-web-l3zofmrjxa-ue.a.run.app`).
+  - **Migração Completa para `us-east1` (`8ca0c7b` / `0205209` / `29dd253`):** Provisionados Artifact Registry `us-east1`, Cloud SQL `permaplan-pg-useast1` (PostgreSQL 16 com dump importado de `permaplan-pg`), Secret `permaplan-db-url-useast1`, e publicados `permaplan-ia` (`https://permaplan-ia-l3zofmrjxa-ue.a.run.app`), `permaplan-api` (`https://permaplan-api-l3zofmrjxa-ue.a.run.app`) e `permaplan-web` (`https://permaplan-web-l3zofmrjxa-ue.a.run.app`). Instância duplicada `permaplan-pg-us` e recursos legados de `southamerica-east1` removidos após auditoria.
   - **Readequação Notebook-First (`c37b8c2` -> `:v4.1`):** Topbar single-row (`50px`) com menu de conta, Sidebar recolhível (`224px <-> 64px`), fim das abas duplicadas em desktop, toolbar compacta (`Top 5 avatares + +N`) e Kanban Full-Height Opção A (`permaplan-web-00004-vdk`), CI **5/5 verde** no GitHub Actions (`49650229211`).
 
 ---

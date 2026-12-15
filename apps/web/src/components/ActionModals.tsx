@@ -1454,6 +1454,9 @@ export const GoogleWorkspaceAuthPanel: React.FC<{
   const loginWithGoogle = useAppStore((s) => s.loginWithGoogle);
 
   const gsiBtnRef = useRef<HTMLDivElement | null>(null);
+  const onSuccessRef = useRef(onSuccess);
+  onSuccessRef.current = onSuccess;
+  const [gsiReady, setGsiReady] = useState(false);
   const [email, setEmail] = useState('vinicius.pinheiro@grupopermaneo.com.br');
   const [name, setName] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -1461,9 +1464,12 @@ export const GoogleWorkspaceAuthPanel: React.FC<{
   // Carrega Google Identity Services oficial quando googleClientId estiver configurado
   useEffect(() => {
     if (!googleClientId || typeof document === 'undefined') return;
+    let cancelled = false;
+    let rendered = false;
 
     const initGsi = () => {
-      if (!window.google?.accounts?.id || !gsiBtnRef.current) return;
+      if (cancelled || rendered || !window.google?.accounts?.id || !gsiBtnRef.current) return;
+      rendered = true;
       window.google.accounts.id.initialize({
         client_id: googleClientId,
         callback: async (resp) => {
@@ -1471,7 +1477,7 @@ export const GoogleWorkspaceAuthPanel: React.FC<{
             setSubmitting(true);
             const ok = await loginWithGoogle({ credential: resp.credential });
             setSubmitting(false);
-            if (ok) onSuccess?.();
+            if (ok) onSuccessRef.current?.();
           }
         },
       });
@@ -1483,23 +1489,22 @@ export const GoogleWorkspaceAuthPanel: React.FC<{
         shape: 'pill',
         width: 340,
       });
+      setGsiReady(true);
     };
 
-    const existing = document.querySelector<HTMLScriptElement>(
-      'script[src="https://accounts.google.com/gsi/client"]'
-    );
-    if (existing) {
-      initGsi();
-      return;
-    }
+    initGsi();
+    const timer = window.setInterval(() => {
+      if (window.google?.accounts?.id) {
+        initGsi();
+        window.clearInterval(timer);
+      }
+    }, 150);
 
-    const script = document.createElement('script');
-    script.src = 'https://accounts.google.com/gsi/client';
-    script.async = true;
-    script.defer = true;
-    script.onload = initGsi;
-    document.head.appendChild(script);
-  }, [googleClientId, loginWithGoogle, onSuccess]);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [googleClientId, loginWithGoogle]);
 
   const handleSimulatedCorpLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1529,13 +1534,18 @@ export const GoogleWorkspaceAuthPanel: React.FC<{
           }}
         >
           <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)' }}>
-            SSO Oficial Google Workspace
+            SSO Oficial Google Workspace (@grupopermaneo.com.br)
           </div>
-          <div ref={gsiBtnRef} style={{ minHeight: 42 }} />
+          <div ref={gsiBtnRef} style={{ minHeight: 44 }} />
+          {!gsiReady && (
+            <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+              Carregando botão oficial do Google...
+            </div>
+          )}
         </div>
       )}
 
-      {authMode !== 'production' && (
+      {!googleClientId && authMode !== 'production' && (
         <form
           onSubmit={handleSimulatedCorpLogin}
           style={{ display: 'flex', flexDirection: 'column', gap: 12 }}

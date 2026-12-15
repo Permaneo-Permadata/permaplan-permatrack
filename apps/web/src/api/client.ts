@@ -259,6 +259,14 @@ export const api = {
     return res;
   },
 
+  getAuthConfig: async (): Promise<{
+    ok?: boolean;
+    auth_mode?: string;
+    google_client_id?: string;
+  }> => {
+    return requestJson('/api/auth/config');
+  },
+
   loginWithGoogle: async (payload: {
     credential?: string;
     email?: string;

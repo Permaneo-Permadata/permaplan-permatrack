@@ -186,6 +186,7 @@ func (a *API) Router() http.Handler {
 
 	// 3.1 Health, Corporate Google Auth, Session & Global Main Admin RBAC
 	mux.HandleFunc("GET /api/health", a.handleHealth)
+	mux.HandleFunc("GET /api/auth/config", a.handleAuthConfig)
 	mux.HandleFunc("POST /api/auth/login", a.handleLogin)
 	mux.HandleFunc("POST /api/auth/google", a.handleGoogleAuth)
 	mux.HandleFunc("POST /api/auth/logout", a.handleLogout)
@@ -394,6 +395,14 @@ func (a *API) handleHealth(w http.ResponseWriter, _ *http.Request) {
 		"engine":      "go-1.26",
 		"db_driver":   a.store.Driver(),
 		"sse_clients": a.hub.ClientCount(),
+	})
+}
+
+func (a *API) handleAuthConfig(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":               true,
+		"auth_mode":        a.authMode,
+		"google_client_id": a.getGoogleClientID(),
 	})
 }
 

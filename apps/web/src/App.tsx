@@ -194,18 +194,20 @@ export const App: React.FC = () => {
     return (
       <div
         style={{
-          minHeight: '100vh',
-          width: '100vw',
+          minHeight: '100dvh',
+          width: '100%',
+          boxSizing: 'border-box',
           background: 'var(--bg-deep)',
           display: 'grid',
           placeItems: 'center',
-          padding: 24,
+          padding: 16,
         }}
       >
         <div
           className="pm-card"
           style={{
-            width: 'min(490px, 95vw)',
+            width: '100%',
+            maxWidth: 460,
             overflow: 'hidden',
             boxShadow: 'var(--shadow-lg)',
           }}

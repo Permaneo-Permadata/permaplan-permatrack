@@ -410,10 +410,28 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   bootstrap: async () => {
+    // Carrega auth_mode e google_client_id publicamente antes do login (evita form DEV em produção)
+    let publicClientId = get().googleClientId || envGoogleClientId;
+    let publicAuthMode = get().authMode || 'development';
+    try {
+      const cfg = await api.getAuthConfig();
+      if (cfg?.google_client_id) {
+        publicClientId = cfg.google_client_id;
+      }
+      if (cfg?.auth_mode) {
+        publicAuthMode = cfg.auth_mode;
+        setApiAuthMode(publicAuthMode);
+      }
+    } catch {
+      // fallback silencioso se backend anterior não expuser /api/auth/config
+    }
+
     if (localStorage.getItem('permaplan_logged_out') === '1') {
       set({
         loadingInitial: false,
         isAuthenticated: false,
+        googleClientId: publicClientId,
+        authMode: publicAuthMode,
         spaces: [],
         flatItems: [],
         treeItems: [],
@@ -423,12 +441,17 @@ export const useAppStore = create<AppState>((set, get) => ({
       return;
     }
 
-    set({ loadingInitial: true, bootstrapError: null });
+    set({
+      loadingInitial: true,
+      bootstrapError: null,
+      googleClientId: publicClientId,
+      authMode: publicAuthMode,
+    });
     try {
       const [meRes, spaces] = await Promise.all([api.getMe(), api.getSpaces()]);
       const resolvedClientId =
-        meRes.google_client_id ?? get().googleClientId ?? envGoogleClientId;
-      const resolvedAuthMode = meRes.auth_mode || get().authMode || 'development';
+        meRes.google_client_id || publicClientId || envGoogleClientId;
+      const resolvedAuthMode = meRes.auth_mode || publicAuthMode || 'development';
       setApiAuthMode(resolvedAuthMode);
 
       // Isolamento Multi-Espaço: se spaces === [], NÃO exibir fallback nem vazar dados!

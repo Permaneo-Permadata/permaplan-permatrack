@@ -273,12 +273,33 @@ func (a *API) Router() http.Handler {
 	return a.withCORS(a.withOriginGuard(a.withBodyLimit(mux)))
 }
 
+func (a *API) isOriginAllowed(origin string, r *http.Request) bool {
+	if origin == "" {
+		return true
+	}
+	if a.corsOrigins[origin] || a.corsOrigins["*"] {
+		return true
+	}
+	// Permite requisições same-origin vindas via reverse proxy (Nginx -> Cloud Run)
+	if fwdHost := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); fwdHost != "" {
+		if strings.EqualFold(origin, "https://"+fwdHost) || strings.EqualFold(origin, "http://"+fwdHost) {
+			return true
+		}
+	}
+	if reqHost := strings.TrimSpace(r.Host); reqHost != "" {
+		if strings.EqualFold(origin, "https://"+reqHost) || strings.EqualFold(origin, "http://"+reqHost) {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *API) withOriginGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
 			origin := strings.TrimRight(strings.TrimSpace(r.Header.Get("Origin")), "/")
-			if origin != "" && !a.corsOrigins[origin] && !a.corsOrigins["*"] {
+			if origin != "" && !a.isOriginAllowed(origin, r) {
 				writeJSON(w, http.StatusForbidden, map[string]any{
 					"ok":     false,
 					"code":   "ORIGIN_FORBIDDEN",

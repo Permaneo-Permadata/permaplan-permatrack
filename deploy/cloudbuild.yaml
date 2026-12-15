@@ -7,7 +7,7 @@ steps:
       - -f
       - deploy/Dockerfile.ia-permatrack
       - -t
-      - southamerica-east1-docker.pkg.dev/${PROJECT_ID}/permaplan/permaplan-ia:${_TAG}
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/permaplan/permaplan-ia:${_TAG}
       - .
 
   - id: build-api
@@ -18,7 +18,7 @@ steps:
       - -f
       - deploy/Dockerfile.api-go
       - -t
-      - southamerica-east1-docker.pkg.dev/${PROJECT_ID}/permaplan/permaplan-api:${_TAG}
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/permaplan/permaplan-api:${_TAG}
       - .
 
   - id: build-web
@@ -28,14 +28,18 @@ steps:
       - build
       - -f
       - deploy/Dockerfile.web
+      - --build-arg
+      - VITE_GOOGLE_CLIENT_ID=${_VITE_GOOGLE_CLIENT_ID}
       - -t
-      - southamerica-east1-docker.pkg.dev/${PROJECT_ID}/permaplan/permaplan-web:${_TAG}
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/permaplan/permaplan-web:${_TAG}
       - .
 
 images:
-  - southamerica-east1-docker.pkg.dev/${PROJECT_ID}/permaplan/permaplan-ia:${_TAG}
-  - southamerica-east1-docker.pkg.dev/${PROJECT_ID}/permaplan/permaplan-api:${_TAG}
-  - southamerica-east1-docker.pkg.dev/${PROJECT_ID}/permaplan/permaplan-web:${_TAG}
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/permaplan/permaplan-ia:${_TAG}
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/permaplan/permaplan-api:${_TAG}
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/permaplan/permaplan-web:${_TAG}
 
 substitutions:
-  _TAG: v3
+  _REGION: us-east1
+  _TAG: v4
+  _VITE_GOOGLE_CLIENT_ID: ""

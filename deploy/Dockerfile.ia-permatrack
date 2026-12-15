@@ -17,6 +17,7 @@ RUN chown -R appuser:appuser /app
 USER appuser
 
 ENV PORT=8090 \
+    FINOPS_DATA_DIR=/tmp/finops \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 

@@ -1,0 +1,4 @@
+# False positives verified under POL-SEGREDOS (unit test fixture, localStorage key, PriorityDef key)
+dce93210d6135b404edd0bc5bf852f5f62932b10:apps/api-go/internal/handlers/harn_test.go:generic-api-key:449
+dce93210d6135b404edd0bc5bf852f5f62932b10:apps/web/src/components/PwaInstallBanner.tsx:generic-api-key:5
+33b5c8ffc6228d28f1fcabefffbec43c7990e804:apps/api-go/internal/handlers/api_test.go:generic-api-key:922

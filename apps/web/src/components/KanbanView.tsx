@@ -7,6 +7,7 @@ import { combine } from '@atlaskit/pragmatic-drag-and-drop/combine';
 import {
   AlertTriangle,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Flag,
   Layers,
@@ -684,6 +685,81 @@ export const KanbanView: React.FC = () => {
   const [collapsedLanes, setCollapsedLanes] = useState<Record<string, boolean>>(
     {}
   );
+  const [moreUsersOpen, setMoreUsersOpen] = useState(false);
+  const [userPickerQuery, setUserPickerQuery] = useState('');
+  const moreUsersRef = useRef<HTMLDivElement | null>(null);
+  const primaryBoardRef = useRef<HTMLDivElement | null>(null);
+
+  const useColumnFullHeight = kanbanGroupBy === 'none';
+
+  useEffect(() => {
+    if (!moreUsersOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (
+        moreUsersRef.current &&
+        !moreUsersRef.current.contains(e.target as Node)
+      ) {
+        setMoreUsersOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreUsersOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [moreUsersOpen]);
+
+  // Ordena colaboradores por volume de tickets no quadro atual (Top 5 visíveis + popover "+N")
+  const { visibleAvatars, overflowAvatars } = useMemo(() => {
+    const counts = new Map<string, number>();
+    flatItems.forEach((it) => {
+      if (it.assignee_id) {
+        counts.set(it.assignee_id, (counts.get(it.assignee_id) || 0) + 1);
+      }
+    });
+    const sorted = [...usersDirectory].sort((a, b) => {
+      const diff = (counts.get(b.id) || 0) - (counts.get(a.id) || 0);
+      if (diff !== 0) return diff;
+      return a.name.localeCompare(b.name);
+    });
+    const top = sorted.slice(0, 5);
+    if (
+      kanbanAssigneeFilter &&
+      !top.some((u) => u.id === kanbanAssigneeFilter)
+    ) {
+      const selected = sorted.find((u) => u.id === kanbanAssigneeFilter);
+      if (selected) {
+        top.pop();
+        top.unshift(selected);
+      }
+    }
+    const topIds = new Set(top.map((u) => u.id));
+    return {
+      visibleAvatars: top,
+      overflowAvatars: sorted.filter((u) => !topIds.has(u.id)),
+    };
+  }, [usersDirectory, flatItems, kanbanAssigneeFilter]);
+
+  const filteredOverflowUsers = useMemo(() => {
+    const q = userPickerQuery.trim().toLowerCase();
+    if (!q) return overflowAvatars;
+    return overflowAvatars.filter(
+      (u) =>
+        u.name.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        u.initials.toLowerCase().includes(q)
+    );
+  }, [overflowAvatars, userPickerQuery]);
+
+  const scrollBoardHorizontally = (delta: number) => {
+    if (primaryBoardRef.current) {
+      primaryBoardRef.current.scrollBy({ left: delta, behavior: 'smooth' });
+    }
+  };
 
   const parentLookup = useMemo(() => {
     const m = new Map<string, WorkItem>();
@@ -775,30 +851,33 @@ export const KanbanView: React.FC = () => {
   }, [kanbanGroupBy, filteredItems, flatItems, usersDirectory]);
 
   return (
-    <div className="pm-kanban-wrap">
+    <div
+      className={`pm-kanban-wrap ${
+        useColumnFullHeight ? 'pm-kanban-mode-column' : 'pm-kanban-mode-page'
+      }`}
+    >
       <div className="pm-kanban-toolbar">
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            flexWrap: 'wrap',
-          }}
-        >
-          <div style={{ position: 'relative', width: 236 }}>
+        <div className="pm-kanban-toolbar-left">
+          <div style={{ position: 'relative', width: 184, flexShrink: 0 }}>
             <Search
-              size={14}
+              size={13}
               style={{
                 position: 'absolute',
-                left: 11,
-                top: 10,
+                left: 10,
+                top: 9,
                 color: 'var(--muted)',
+                pointerEvents: 'none',
               }}
             />
             <input
               className="pm-input"
-              style={{ paddingLeft: 32, height: 34, borderRadius: 999 }}
-              placeholder="Filtrar tickets no quadro..."
+              style={{
+                paddingLeft: 30,
+                height: 31,
+                borderRadius: 999,
+                fontSize: 12,
+              }}
+              placeholder="Filtrar no quadro..."
               value={globalSearch}
               onChange={(e) => setGlobalSearch(e.target.value)}
             />
@@ -812,12 +891,12 @@ export const KanbanView: React.FC = () => {
             <button
               type="button"
               className={`pm-btn pm-btn-sm ${kanbanAssigneeFilter === null ? 'pm-btn-primary' : ''}`}
-              style={{ borderRadius: 999, height: 26 }}
+              style={{ borderRadius: 999, height: 24, padding: '0 9px', fontSize: 11.5 }}
               onClick={() => setKanbanAssigneeFilter(null)}
             >
               Todos
             </button>
-            {usersDirectory.map((u) => {
+            {visibleAvatars.map((u) => {
               const active = kanbanAssigneeFilter === u.id;
               return (
                 <button
@@ -832,9 +911,9 @@ export const KanbanView: React.FC = () => {
                   <span
                     className="pm-avatar"
                     style={{
-                      width: 26,
-                      height: 26,
-                      fontSize: 10,
+                      width: 24,
+                      height: 24,
+                      fontSize: 9.5,
                       background: getAvatarColor(u.initials),
                     }}
                   >
@@ -843,24 +922,93 @@ export const KanbanView: React.FC = () => {
                 </button>
               );
             })}
+
+            {overflowAvatars.length > 0 && (
+              <div className="pm-avatar-more-wrap" ref={moreUsersRef}>
+                <button
+                  type="button"
+                  className={`pm-avatar-more-btn ${moreUsersOpen ? 'active' : ''}`}
+                  onClick={() => setMoreUsersOpen((v) => !v)}
+                  title={`Ver mais ${overflowAvatars.length} colaboradores`}
+                >
+                  +{overflowAvatars.length}
+                </button>
+
+                {moreUsersOpen && (
+                  <div className="pm-avatar-more-popover">
+                    <input
+                      type="search"
+                      className="pm-input"
+                      style={{ height: 30, fontSize: 12, marginBottom: 6 }}
+                      placeholder="Buscar colaborador..."
+                      value={userPickerQuery}
+                      onChange={(e) => setUserPickerQuery(e.target.value)}
+                      autoFocus
+                    />
+                    <div className="pm-avatar-more-list">
+                      {filteredOverflowUsers.map((u) => {
+                        const active = kanbanAssigneeFilter === u.id;
+                        return (
+                          <button
+                            key={u.id}
+                            type="button"
+                            className={`pm-avatar-more-item ${active ? 'active' : ''}`}
+                            onClick={() => {
+                              setKanbanAssigneeFilter(active ? null : u.id);
+                              setMoreUsersOpen(false);
+                              setUserPickerQuery('');
+                            }}
+                          >
+                            <span
+                              className="pm-avatar"
+                              style={{
+                                width: 22,
+                                height: 22,
+                                fontSize: 9,
+                                background: getAvatarColor(u.initials),
+                              }}
+                            >
+                              {u.initials}
+                            </span>
+                            <span className="pm-avatar-more-name">{u.name}</span>
+                          </button>
+                        );
+                      })}
+                      {filteredOverflowUsers.length === 0 && (
+                        <div
+                          style={{
+                            padding: '8px 6px',
+                            fontSize: 11.5,
+                            color: 'var(--muted)',
+                            textAlign: 'center',
+                          }}
+                        >
+                          Nenhum colaborador encontrado
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div className="pm-kanban-toolbar-right">
           <div
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 6,
+              gap: 5,
               background: 'var(--surface)',
               border: '1px solid var(--border)',
-              borderRadius: 9,
-              padding: '0 10px',
-              height: 36,
+              borderRadius: 8,
+              padding: '0 8px',
+              height: 31,
             }}
           >
-            <Layers size={14} color="var(--muted)" />
-            <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>
+            <Layers size={13} color="var(--muted)" />
+            <span style={{ fontSize: 11.5, color: 'var(--muted)', fontWeight: 600 }}>
               Agrupar:
             </span>
             <select
@@ -870,7 +1018,7 @@ export const KanbanView: React.FC = () => {
                 background: 'transparent',
                 color: 'var(--text)',
                 fontWeight: 700,
-                fontSize: 12,
+                fontSize: 11.5,
                 fontFamily: 'inherit',
                 cursor: 'pointer',
               }}
@@ -890,32 +1038,67 @@ export const KanbanView: React.FC = () => {
             <>
               <button
                 type="button"
-                className="pm-btn"
+                className="pm-btn pm-btn-sm"
                 onClick={() => setPrioritiesModalOpen(true)}
                 title="Gerenciar Prioridades deste Espaço (No-Code)"
               >
-                <Flag size={14} />
+                <Flag size={13} />
                 <span>Prioridades</span>
               </button>
 
               <button
                 type="button"
-                className="pm-btn pm-btn-sage-ghost"
+                className="pm-btn pm-btn-sm pm-btn-sage-ghost"
                 onClick={() => setNewStatusModalOpen(true, null)}
+                title="Criar nova etapa/coluna No-Code"
               >
-                <Plus size={14} />
-                <span>Nova Etapa (No-Code)</span>
+                <Plus size={13} />
+                <span>+ Etapa</span>
               </button>
             </>
+          )}
+
+          {kanbanGroupBy === 'none' && (
+            <div className="pm-board-nav-arrows" aria-label="Rolar colunas horizontalmente">
+              <button
+                type="button"
+                className="pm-btn pm-btn-icon pm-btn-xs"
+                onClick={() => scrollBoardHorizontally(-300)}
+                title="Deslizar colunas para a esquerda"
+                aria-label="Colunas anteriores"
+              >
+                <ChevronLeft size={14} />
+              </button>
+              <button
+                type="button"
+                className="pm-btn pm-btn-icon pm-btn-xs"
+                onClick={() => scrollBoardHorizontally(300)}
+                title="Deslizar colunas para a direita"
+                aria-label="Próximas colunas"
+              >
+                <ChevronRight size={14} />
+              </button>
+            </div>
           )}
         </div>
       </div>
 
-      <div style={{ flex: 1, overflowY: 'auto' }}>
-        {swimlanes.map((lane) => {
+      <div
+        className={
+          useColumnFullHeight
+            ? 'pm-kanban-lanes-column'
+            : 'pm-kanban-lanes-page'
+        }
+      >
+        {swimlanes.map((lane, laneIdx) => {
           const isCollapsed = Boolean(collapsedLanes[lane.id]);
           return (
-            <div key={lane.id} className="pm-swimlane">
+            <div
+              key={lane.id}
+              className={`pm-swimlane ${
+                useColumnFullHeight ? 'pm-swimlane-fill' : ''
+              }`}
+            >
               {kanbanGroupBy !== 'none' && (
                 <div
                   className="pm-swimlane-hd"
@@ -937,7 +1120,14 @@ export const KanbanView: React.FC = () => {
               )}
 
               {!isCollapsed && (
-                <div className="pm-kanban-board">
+                <div
+                  ref={laneIdx === 0 ? primaryBoardRef : undefined}
+                  className={`pm-kanban-board ${
+                    useColumnFullHeight
+                      ? 'pm-kanban-board-column'
+                      : 'pm-kanban-board-page'
+                  }`}
+                >
                   {statuses.map((st) => (
                     <KanbanColumn
                       key={`${lane.id}-${st.id}`}

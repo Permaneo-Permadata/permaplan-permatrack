@@ -1,8 +1,11 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  ChevronDown,
   Coins,
   LogOut,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   RefreshCw,
   Search,
@@ -19,7 +22,15 @@ import {
   resolveEffectiveSpaceRole,
 } from '../utils/format';
 
-export const Topbar: React.FC = () => {
+interface TopbarProps {
+  sidebarCollapsed?: boolean;
+  onToggleSidebar?: () => void;
+}
+
+export const Topbar: React.FC<TopbarProps> = ({
+  sidebarCollapsed = false,
+  onToggleSidebar,
+}) => {
   const globalSearch = useAppStore((s) => s.globalSearch);
   const setGlobalSearch = useAppStore((s) => s.setGlobalSearch);
 
@@ -45,6 +56,30 @@ export const Topbar: React.FC = () => {
   const finopsStatus = useAppStore((s) => s.finopsStatus);
   const logout = useAppStore((s) => s.logout);
 
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (
+        accountMenuRef.current &&
+        !accountMenuRef.current.contains(e.target as Node)
+      ) {
+        setAccountMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAccountMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [accountMenuOpen]);
+
   const hasSpace = spaces.length > 0 && Boolean(activeSpaceKey);
   const effectiveRole = resolveEffectiveSpaceRole(
     currentUser,
@@ -54,6 +89,7 @@ export const Topbar: React.FC = () => {
   );
   const roleBadge = getSpaceRoleBadge(effectiveRole);
   const canManageAccess = canManageMembersRole(effectiveRole);
+  const firstName = (currentUser.name || 'Conta').split(' ')[0];
 
   const spend24h = Number(finopsStatus?.spend_24h_usd ?? 0);
   const cap24h = Number(finopsStatus?.max_cost_usd_24h ?? 5.0);
@@ -82,15 +118,39 @@ export const Topbar: React.FC = () => {
 
   return (
     <header className="pm-topbar">
-      <div className="pm-topbar-left" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+      <div className="pm-topbar-left">
+        {onToggleSidebar && (
+          <button
+            type="button"
+            className="pm-btn pm-btn-icon pm-sidebar-toggle-btn"
+            onClick={onToggleSidebar}
+            title={
+              sidebarCollapsed
+                ? 'Expandir barra lateral'
+                : 'Recolher barra lateral para ampliar área do quadro'
+            }
+            aria-label={
+              sidebarCollapsed
+                ? 'Expandir barra lateral'
+                : 'Recolher barra lateral'
+            }
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen size={15} />
+            ) : (
+              <PanelLeftClose size={15} />
+            )}
+          </button>
+        )}
+
         {hasSpace ? (
           <div className="pm-search-box">
-            <Search size={15} className="pm-search-icon" />
+            <Search size={14} className="pm-search-icon" />
             <input
               type="search"
               value={globalSearch}
               onChange={(e) => setGlobalSearch(e.target.value)}
-              placeholder="Buscar ticket por código, título, épico, área ou responsável..."
+              placeholder="Buscar ticket, épico ou responsável..."
               aria-label="Busca global de tickets"
             />
             {globalSearch && (
@@ -100,48 +160,37 @@ export const Topbar: React.FC = () => {
                 onClick={() => setGlobalSearch('')}
                 title="Limpar busca"
               >
-                <X size={14} />
+                <X size={13} />
               </button>
             )}
           </div>
         ) : (
-          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--muted)' }}>
+          <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--muted)' }}>
             PermaPlan · Google Workspace IAM
           </div>
         )}
       </div>
 
       <div className="pm-topbar-actions">
-        {/* Pill FinOps 24h (abre modal <dialog> FinOps & Hardening) */}
+        {/* Pill FinOps 24h compacto (abre modal FinOps & Hardening) */}
         <button
           type="button"
           onClick={() => {
             setFinOpsModalOpen(true);
             void loadFinOpsStatus();
           }}
-          title={`FinOps IA 24h · Gasto exato: US$ ${spend24h.toFixed(4)} / Teto: US$ ${cap24h.toFixed(2)} (${finopsStatus?.calls_24h ?? 0} chamadas). Clique para configurar e ver Hardening.`}
-          className="tabular-nums"
+          title={`FinOps IA 24h · Gasto exato: US$ ${spend24h.toFixed(4)} / Teto: US$ ${cap24h.toFixed(2)} (${finopsStatus?.calls_24h ?? 0} chamadas). Clique para configurar.`}
+          className="pm-finops-pill tabular-nums"
           style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-            height: 32,
-            padding: '0 10px',
-            borderRadius: 999,
             background: finopsTone.bg,
             color: finopsTone.fg,
             border: `1px solid ${finopsTone.border}`,
-            fontSize: 11.5,
-            fontWeight: 700,
-            cursor: 'pointer',
-            whiteSpace: 'nowrap',
-            fontFamily: 'inherit',
           }}
         >
           <span
             style={{
-              width: 7,
-              height: 7,
+              width: 6,
+              height: 6,
               borderRadius: '50%',
               background: finopsTone.dot,
               flexShrink: 0,
@@ -149,136 +198,160 @@ export const Topbar: React.FC = () => {
           />
           <Coins size={12} />
           <span>
-            FinOps 24h: US$ {spend24h.toFixed(2)} / US$ {cap24h.toFixed(2)}
+            US$ {spend24h.toFixed(2)}/{cap24h.toFixed(0)}
           </span>
         </button>
-
-        {/* Conta Google Corporativa Conectada */}
-        <div
-          className="pm-role-switcher"
-          title={`Conectado como ${currentUser.name} (${currentUser.email})`}
-          style={{ padding: '4px 10px 4px 5px' }}
-        >
-          <span
-            className="pm-avatar"
-            style={{
-              background: getAvatarColor(currentUser.initials),
-              width: 24,
-              height: 24,
-              fontSize: 10,
-            }}
-          >
-            {currentUser.initials}
-          </span>
-          <span
-            style={{
-              fontSize: 12,
-              fontWeight: 600,
-              color: 'var(--text)',
-              maxWidth: 165,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {currentUser.name}
-          </span>
-          {hasSpace && (
-            <span
-              style={{
-                fontSize: 9.5,
-                fontWeight: 700,
-                padding: '2px 7px',
-                borderRadius: 999,
-                background: roleBadge.bg,
-                color: roleBadge.fg,
-                border: `1px solid ${roleBadge.border}`,
-              }}
-            >
-              {roleBadge.shortLabel}
-            </span>
-          )}
-        </div>
 
         {hasSpace && (
           <>
             <button
               type="button"
-              className="pm-btn pm-btn-primary"
+              className="pm-btn pm-btn-primary pm-btn-sm"
               onClick={() => openCreateModal({})}
             >
-              <Plus size={15} />
+              <Plus size={14} />
               <span>Criar Ticket</span>
             </button>
 
             <button
               type="button"
-              className={`pm-btn ${isCopilotOpen ? 'pm-btn-indigo' : 'pm-btn-sage-ghost'}`}
+              className={`pm-btn pm-btn-sm ${isCopilotOpen ? 'pm-btn-indigo' : 'pm-btn-sage-ghost'}`}
               onClick={() => setCopilotOpen(!isCopilotOpen)}
               title="Copiloto IA · Chat Agêntico, Ações e Planejamento de Épicos"
             >
-              <Sparkles size={14} />
+              <Sparkles size={13} />
               <span>Copiloto IA</span>
             </button>
 
             {canManageAccess ? (
               <button
                 type="button"
-                className={`pm-btn ${activeView === 'admin' ? 'pm-btn-indigo' : 'pm-btn-sage-ghost'}`}
+                className={`pm-btn pm-btn-sm ${activeView === 'admin' ? 'pm-btn-indigo' : 'pm-btn-sage-ghost'}`}
                 onClick={() => setActiveView('admin')}
                 title="Abrir Painel Admin de Usuários, Espaços e Permissões"
               >
-                <ShieldCheck size={15} />
-                <span className="pm-hide-compact">Painel Admin</span>
+                <ShieldCheck size={14} />
+                <span className="pm-hide-compact">Admin</span>
               </button>
             ) : (
               <button
                 type="button"
-                className="pm-btn"
+                className="pm-btn pm-btn-sm"
                 onClick={() => setSpacePermissionsModalOpen(true)}
                 title="Consultar membros deste Espaço"
               >
-                <ShieldCheck size={15} />
+                <ShieldCheck size={14} />
                 <span className="pm-hide-compact">Membros</span>
               </button>
             )}
           </>
         )}
 
-        <button
-          type="button"
-          className="pm-btn pm-btn-sm"
-          style={{ height: 36 }}
-          onClick={() => setLoginModalOpen(true)}
-          title="Trocar Conta Google Corporativa (@grupopermaneo.com.br)"
-        >
-          <RefreshCw size={13} />
-          <span className="pm-hide-compact">Trocar Conta</span>
-        </button>
+        {/* Menu Compacto da Conta (Avatar + Trocar Conta + Tema + Sair) */}
+        <div className="pm-account-menu-wrap" ref={accountMenuRef}>
+          <button
+            type="button"
+            className="pm-account-trigger"
+            onClick={() => setAccountMenuOpen((v) => !v)}
+            aria-expanded={accountMenuOpen}
+            aria-haspopup="menu"
+            title={`${currentUser.name} (${currentUser.email}) — Abrir menu da conta`}
+          >
+            <span
+              className="pm-avatar"
+              style={{
+                background: getAvatarColor(currentUser.initials),
+                width: 24,
+                height: 24,
+                fontSize: 10,
+              }}
+            >
+              {currentUser.initials}
+            </span>
+            <span className="pm-account-name">{firstName}</span>
+            <ChevronDown size={13} style={{ color: 'var(--muted)', flexShrink: 0 }} />
+          </button>
 
-        <button
-          type="button"
-          className="pm-btn pm-btn-icon"
-          onClick={toggleTheme}
-          title={
-            theme === 'dark'
-              ? 'Alternar para Modo Claro (Feedz Light)'
-              : 'Alternar para Modo Escuro (Permaneo Navy)'
-          }
-          aria-label="Alternar tema Claro/Escuro"
-        >
-          {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-        </button>
+          {accountMenuOpen && (
+            <div className="pm-account-popover" role="menu">
+              <div className="pm-account-popover-hd">
+                <div style={{ fontWeight: 700, fontSize: 12.5, color: 'var(--text)' }}>
+                  {currentUser.name}
+                </div>
+                <div
+                  style={{
+                    fontSize: 11,
+                    color: 'var(--muted)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {currentUser.email}
+                </div>
+                {hasSpace && (
+                  <span
+                    style={{
+                      display: 'inline-block',
+                      marginTop: 5,
+                      fontSize: 10,
+                      fontWeight: 700,
+                      padding: '2px 7px',
+                      borderRadius: 999,
+                      background: roleBadge.bg,
+                      color: roleBadge.fg,
+                      border: `1px solid ${roleBadge.border}`,
+                    }}
+                  >
+                    {roleBadge.shortLabel}
+                  </span>
+                )}
+              </div>
 
-        <button
-          type="button"
-          className="pm-btn pm-btn-icon"
-          onClick={logout}
-          title="Sair da conta Google atual"
-          aria-label="Sair da sessão"
-        >
-          <LogOut size={15} />
-        </button>
+              <button
+                type="button"
+                className="pm-account-menu-item"
+                role="menuitem"
+                onClick={() => {
+                  setAccountMenuOpen(false);
+                  toggleTheme();
+                }}
+              >
+                {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+                <span>
+                  {theme === 'dark' ? 'Modo Claro (Feedz)' : 'Modo Escuro (Navy)'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="pm-account-menu-item"
+                role="menuitem"
+                onClick={() => {
+                  setAccountMenuOpen(false);
+                  setLoginModalOpen(true);
+                }}
+              >
+                <RefreshCw size={14} />
+                <span>Trocar Conta Google</span>
+              </button>
+
+              <div className="pm-account-menu-sep" />
+
+              <button
+                type="button"
+                className="pm-account-menu-item danger"
+                role="menuitem"
+                onClick={() => {
+                  setAccountMenuOpen(false);
+                  logout();
+                }}
+              >
+                <LogOut size={14} />
+                <span>Sair</span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </header>
   );

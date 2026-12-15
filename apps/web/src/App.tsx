@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BarChart3,
   CalendarRange,
@@ -92,6 +92,24 @@ export const App: React.FC = () => {
   );
   const toasts = useAppStore((s) => s.toasts);
   const dismissToast = useAppStore((s) => s.dismissToast);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('permaplan_sidebar_collapsed_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('permaplan_sidebar_collapsed_v1', next ? '1' : '0');
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  };
 
   const emailLower = (currentUser.email || '').toLowerCase();
   const isMainAdmin =
@@ -275,11 +293,16 @@ export const App: React.FC = () => {
     : MODE_TABS;
 
   return (
-    <div className="pm-app-shell">
+    <div
+      className={`pm-app-shell ${sidebarCollapsed ? 'pm-sidebar-collapsed' : ''}`}
+    >
       <Sidebar />
 
       <div className="pm-main-col">
-        <Topbar />
+        <Topbar
+          sidebarCollapsed={sidebarCollapsed}
+          onToggleSidebar={toggleSidebar}
+        />
 
         {/* ESTADO DE ERRO DE CONEXÃO / API (SEM FALLBACK SILENCIOSO) */}
         {bootstrapError ? (
@@ -471,7 +494,7 @@ export const App: React.FC = () => {
           </main>
         ) : (
           <>
-            {/* Subbarra com Título do Espaço e Mode Switcher das 5 Visões */}
+            {/* Subbarra compacta de 1 linha com Título do Espaço e métricas */}
             <div className="pm-workspace-bar">
               <div className="pm-space-headline">
                 <span
@@ -488,47 +511,34 @@ export const App: React.FC = () => {
                 >
                   {combinedMode ? 'CONSOLIDADO' : activeSpaceKey}
                 </span>
-                <div>
-                  <h1>
-                    {combinedMode
-                      ? `Visão Consolidada (${combinedSpacesIncluded.length || spaces.length} espaços)${activeCombinedGroup ? ` · ${activeCombinedGroup.name}` : ''} · ${VIEW_TITLES[activeView]}`
-                      : activeSpaceObj?.name
-                        ? `${activeSpaceObj.name} · ${VIEW_TITLES[activeView]}`
-                        : VIEW_TITLES[activeView]}
-                  </h1>
-                  <div
-                    className="pm-space-meta tabular-nums"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <span>
-                      {totalCount} tickets ativos · Total de horas alocadas:{' '}
-                      <strong>{formatHours(totalRollupHours)}</strong>
+                <h1 className="pm-space-title-inline">
+                  {combinedMode
+                    ? `Visão Consolidada (${combinedSpacesIncluded.length || spaces.length})${activeCombinedGroup ? ` · ${activeCombinedGroup.name}` : ''} · ${VIEW_TITLES[activeView]}`
+                    : activeSpaceObj?.name
+                      ? `${activeSpaceObj.name} · ${VIEW_TITLES[activeView]}`
+                      : VIEW_TITLES[activeView]}
+                </h1>
+                <span className="pm-space-meta tabular-nums">
+                  {totalCount} tickets · <strong>{formatHours(totalRollupHours)}</strong>
+                </span>
+                {combinedMode &&
+                  combinedConflictsSummary &&
+                  combinedConflictsSummary.total_alerts > 0 && (
+                    <span
+                      style={{
+                        fontSize: 10.5,
+                        fontWeight: 700,
+                        padding: '1px 7px',
+                        borderRadius: 999,
+                        background: '#FEF3C7',
+                        color: '#92400E',
+                        border: '1px solid #FDE68A',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      ⚠ {combinedConflictsSummary.total_alerts} alerta(s)
                     </span>
-                    {combinedMode &&
-                      combinedConflictsSummary &&
-                      combinedConflictsSummary.total_alerts > 0 && (
-                        <span
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 700,
-                            padding: '1px 8px',
-                            borderRadius: 999,
-                            background: '#FEF3C7',
-                            color: '#92400E',
-                            border: '1px solid #FDE68A',
-                          }}
-                        >
-                          ⚠ {combinedConflictsSummary.total_alerts} alerta(s) de
-                          conflito/sobrecarga
-                        </span>
-                      )}
-                  </div>
-                </div>
+                  )}
               </div>
 
               <div
@@ -553,7 +563,11 @@ export const App: React.FC = () => {
             </div>
 
             {/* Área Principal da Visão Ativa */}
-            <main className="pm-viewport">
+            <main
+              className={`pm-viewport ${
+                activeView === 'kanban' ? 'pm-viewport-kanban-column' : ''
+              }`}
+            >
               {activeView === 'overview' && <OverviewView />}
               {activeView === 'kanban' && <KanbanView />}
               {activeView === 'grid' && <GridView />}

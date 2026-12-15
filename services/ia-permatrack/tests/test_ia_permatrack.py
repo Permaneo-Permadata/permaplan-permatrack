@@ -56,8 +56,9 @@ GOLDEN_DATA = json.loads(GOLDEN_EVALS_PATH.read_text(encoding="utf-8"))
 
 
 @pytest.fixture(autouse=True)
-def _force_clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
+def _force_clean_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Garante isolamento determinístico de variáveis de ambiente em CI/testes."""
+    monkeypatch.setenv("FINOPS_DATA_DIR", str(tmp_path / "finops_data"))
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_GENAI_USE_VERTEXAI", raising=False)
     monkeypatch.delenv("IA_FORCE_DETERMINISTIC", raising=False)

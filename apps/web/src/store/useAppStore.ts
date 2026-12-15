@@ -20,10 +20,13 @@ import {
   FALLBACK_WORKLOGS,
 } from '../api/fallbackData';
 import type {
+  CombinedConflictsSummary,
   CustomFieldDef,
+  FinOpsStatus,
   GanttZoom,
   ItemType,
   KanbanGroupBy,
+  OrgGroup,
   OverviewResponse,
   OverviewWidgetId,
   PermaTrackWorklog,
@@ -111,6 +114,13 @@ interface AppState {
   activeSpaceKey: string;
   schema: SpaceSchema;
 
+  combinedMode: boolean;
+  combinedGroupId: string;
+  combinedSpacesIncluded: Space[];
+  combinedConflictsSummary: CombinedConflictsSummary | null;
+  finopsStatus: FinOpsStatus | null;
+  orgGroups: OrgGroup[];
+
   flatItems: WorkItem[];
   treeItems: WorkItem[];
   totalCount: number;
@@ -139,6 +149,7 @@ interface AppState {
   isNewStatusModalOpen: boolean;
   editingStatus: StatusDef | null;
   isNewFieldModalOpen: boolean;
+  isFinOpsModalOpen: boolean;
 
   toasts: ToastItem[];
 
@@ -157,6 +168,12 @@ interface AppState {
   logout: () => Promise<void>;
   switchUser: (userId: string) => Promise<void>;
   switchSpace: (spaceKey: string) => Promise<void>;
+  loadSpaceData: () => Promise<void>;
+  setCombinedMode: (enabled: boolean, groupId?: string) => Promise<void>;
+  loadFinOpsStatus: () => Promise<void>;
+  setFinOpsStatus: (status: FinOpsStatus) => void;
+  updateFinOpsCap: (maxUsd: number) => Promise<boolean>;
+  loadOrgGroups: () => Promise<void>;
   refreshWorkspaceSilently: () => Promise<void>;
   setSseStatus: (connected: boolean) => void;
 
@@ -210,6 +227,7 @@ interface AppState {
   setLoginModalOpen: (open: boolean) => void;
   setNewStatusModalOpen: (open: boolean, editing?: StatusDef | null) => void;
   setNewFieldModalOpen: (open: boolean) => void;
+  setFinOpsModalOpen: (open: boolean) => void;
   cancelPendingBlocked: () => void;
 
   // Mutations
@@ -314,6 +332,24 @@ export const useAppStore = create<AppState>((set, get) => ({
     custom_fields: isOfflineDemoEnv ? FALLBACK_CUSTOM_FIELDS : [],
   },
 
+  combinedMode: false,
+  combinedGroupId: '',
+  combinedSpacesIncluded: [],
+  combinedConflictsSummary: null,
+  finopsStatus: isOfflineDemoEnv
+    ? {
+        spend_24h_usd: 0.012,
+        max_cost_usd_24h: 5.0,
+        remaining_usd: 4.988,
+        budget_exceeded: false,
+        calls_24h: 4,
+        oidc_jwks_enabled: true,
+        origin_guard_enabled: true,
+        sandbox_mode: false,
+      }
+    : null,
+  orgGroups: [],
+
   flatItems: isOfflineDemoEnv ? FALLBACK_FLAT_ITEMS : [],
   treeItems: isOfflineDemoEnv ? buildTreeFromFlat(FALLBACK_FLAT_ITEMS) : [],
   totalCount: isOfflineDemoEnv ? FALLBACK_FLAT_ITEMS.length : 0,
@@ -342,6 +378,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   isNewStatusModalOpen: false,
   editingStatus: null,
   isNewFieldModalOpen: false,
+  isFinOpsModalOpen: false,
 
   toasts: [],
 
@@ -466,6 +503,10 @@ export const useAppStore = create<AppState>((set, get) => ({
         overview,
         worklogs: wlRes.worklogs,
       });
+
+      // Carrega FinOps 24h e Grupos Multidisciplinares em paralelo (sem bloquear bootstrap)
+      void get().loadFinOpsStatus();
+      void get().loadOrgGroups();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         set({
@@ -602,6 +643,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       isCreateSpaceModalOpen: false,
       isPrioritiesModalOpen: false,
       isLoginModalOpen: false,
+      isFinOpsModalOpen: false,
+      combinedMode: false,
+      combinedGroupId: '',
+      combinedSpacesIncluded: [],
+      combinedConflictsSummary: null,
+      finopsStatus: null,
+      orgGroups: [],
       spaces: [],
       flatItems: [],
       treeItems: [],
@@ -637,16 +685,89 @@ export const useAppStore = create<AppState>((set, get) => ({
   switchSpace: async (spaceKey) => {
     if (!spaceKey) return;
     localStorage.setItem('permaplan_space', spaceKey);
-    set({ activeSpaceKey: spaceKey, activeTicketId: null });
-    if (get().isOfflineFallback) {
-      const sp =
-        get().spaces.find((s) => s.key === spaceKey) || FALLBACK_SPACES[0];
-      set((s) => ({
-        schema: { ...s.schema, space: sp, my_role: sp.my_role || s.schema.my_role },
-      }));
+    set({
+      activeSpaceKey: spaceKey,
+      combinedMode: false,
+      combinedGroupId: '',
+      combinedConflictsSummary: null,
+      activeTicketId: null,
+    });
+    await get().loadSpaceData();
+  },
+
+  loadSpaceData: async () => {
+    const {
+      isOfflineFallback,
+      combinedMode,
+      combinedGroupId,
+      activeSpaceKey,
+      spaces,
+    } = get();
+
+    const spaceKey =
+      activeSpaceKey || (spaces.length > 0 ? spaces[0].key : '');
+
+    if (isOfflineFallback) {
+      if (combinedMode) {
+        set({
+          combinedSpacesIncluded: spaces,
+          flatItems: FALLBACK_FLAT_ITEMS,
+          treeItems: buildTreeFromFlat(FALLBACK_FLAT_ITEMS),
+          totalCount: FALLBACK_FLAT_ITEMS.length,
+        });
+      } else {
+        const sp =
+          spaces.find((s) => s.key === spaceKey) || FALLBACK_SPACES[0];
+        set((s) => ({
+          schema: {
+            ...s.schema,
+            space: sp,
+            my_role: sp.my_role || s.schema.my_role,
+          },
+        }));
+      }
       return;
     }
+
+    if (!spaceKey && !combinedMode) return;
+
     try {
+      if (combinedMode) {
+        const [combinedRes, schemaRes] = await Promise.all([
+          api.getCombinedItems({
+            group_id: combinedGroupId || undefined,
+          }),
+          spaceKey ? api.getSpaceSchema(spaceKey) : Promise.resolve(get().schema),
+        ]);
+        const flatList =
+          combinedRes.flat && combinedRes.flat.length > 0
+            ? combinedRes.flat
+            : combinedRes.items || [];
+        const hasNestedTree =
+          combinedRes.items.length > 0 &&
+          combinedRes.items.some((it) => it.children && it.children.length > 0);
+        const treeList = hasNestedTree
+          ? combinedRes.items
+          : buildTreeFromFlat(flatList);
+        const rollupSum = flatList.reduce(
+          (acc, it) => acc + Number(it.direct_hours || 0),
+          0
+        );
+        set({
+          schema: schemaRes,
+          combinedSpacesIncluded:
+            combinedRes.spaces_included.length > 0
+              ? combinedRes.spaces_included
+              : spaces,
+          combinedConflictsSummary: combinedRes.conflicts_summary ?? null,
+          flatItems: flatList,
+          treeItems: treeList,
+          totalCount: flatList.length,
+          totalRollupHours: Number(rollupSum.toFixed(2)),
+        });
+        return;
+      }
+
       const [schema, itemsRes, overview, wlRes] = await Promise.all([
         api.getSpaceSchema(spaceKey),
         api.getItems(spaceKey),
@@ -655,6 +776,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       ]);
       set({
         schema,
+        combinedConflictsSummary: null,
         flatItems: itemsRes.flat_items,
         treeItems:
           itemsRes.tree_items.length > 0
@@ -666,8 +788,112 @@ export const useAppStore = create<AppState>((set, get) => ({
         worklogs: wlRes.worklogs,
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Erro ao carregar espaço';
+      const msg =
+        err instanceof Error ? err.message : 'Erro ao carregar dados do espaço';
       get().pushToast(msg, 'error');
+    }
+  },
+
+  setCombinedMode: async (enabled, groupId) => {
+    const nextGroupId =
+      groupId !== undefined
+        ? groupId
+        : enabled
+          ? get().combinedGroupId
+          : '';
+    const nextView =
+      enabled && get().activeView === 'admin' ? 'kanban' : get().activeView;
+    set({
+      combinedMode: enabled,
+      combinedGroupId: nextGroupId,
+      activeView: nextView,
+      activeTicketId: null,
+    });
+    if (enabled && get().orgGroups.length === 0) {
+      void get().loadOrgGroups();
+    }
+    await get().loadSpaceData();
+  },
+
+  loadFinOpsStatus: async () => {
+    if (get().isOfflineFallback || !get().isAuthenticated) return;
+    try {
+      const status = await api.getFinOpsStatus();
+      set({ finopsStatus: status });
+    } catch {
+      // ignore if service unavailable
+    }
+  },
+
+  setFinOpsStatus: (status) => {
+    set((s) => ({
+      finopsStatus: {
+        ...(s.finopsStatus || {}),
+        ...status,
+      },
+    }));
+  },
+
+  updateFinOpsCap: async (maxUsd) => {
+    if (Number.isNaN(maxUsd) || maxUsd < 0) {
+      get().pushToast('Informe um valor válido (>= 0) para o teto FinOps.', 'warning');
+      return false;
+    }
+    if (get().isOfflineFallback) {
+      set((s) => {
+        const cur = s.finopsStatus || {
+          spend_24h_usd: 0,
+          max_cost_usd_24h: maxUsd,
+          remaining_usd: maxUsd,
+          budget_exceeded: false,
+          calls_24h: 0,
+          oidc_jwks_enabled: true,
+          origin_guard_enabled: true,
+          sandbox_mode: false,
+        };
+        const remaining = Math.max(0, maxUsd - cur.spend_24h_usd);
+        return {
+          finopsStatus: {
+            ...cur,
+            max_cost_usd_24h: maxUsd,
+            remaining_usd: remaining,
+            budget_exceeded: maxUsd > 0 && cur.spend_24h_usd >= maxUsd,
+          },
+        };
+      });
+      get().pushToast(`Teto FinOps 24h atualizado para US$ ${maxUsd.toFixed(2)}.`, 'success');
+      return true;
+    }
+    try {
+      const updated = await api.updateFinOpsConfig(maxUsd);
+      set((s) => ({
+        finopsStatus: {
+          ...(s.finopsStatus || {}),
+          ...updated,
+        },
+      }));
+      get().pushToast(
+        `Teto FinOps 24h atualizado para US$ ${Number(updated.max_cost_usd_24h ?? maxUsd).toFixed(2)}!`,
+        'success'
+      );
+      return true;
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? `HTTP ${err.status}: ${err.message}`
+          : 'Erro ao atualizar teto FinOps 24h';
+      get().pushToast(msg, 'error');
+      return false;
+    }
+  },
+
+  loadOrgGroups: async () => {
+    if (get().isOfflineFallback || !get().isAuthenticated) return;
+    try {
+      const groups = await api.getOrgGroups();
+      set({ orgGroups: groups });
+    } catch {
+      // Usuários sem permissão de admin podem receber 403; degrada silenciosamente
     }
   },
 
@@ -679,6 +905,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         set({
           spaces: [],
           activeSpaceKey: '',
+          combinedMode: false,
+          combinedSpacesIncluded: [],
           flatItems: [],
           treeItems: [],
           totalCount: 0,
@@ -695,6 +923,48 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (spaceKey !== currentKey) {
         localStorage.setItem('permaplan_space', spaceKey);
       }
+
+      if (get().combinedMode) {
+        const [combinedRes, schema] = await Promise.all([
+          api.getCombinedItems({
+            group_id: get().combinedGroupId || undefined,
+          }),
+          api.getSpaceSchema(spaceKey),
+        ]);
+        const flatList =
+          combinedRes.flat && combinedRes.flat.length > 0
+            ? combinedRes.flat
+            : combinedRes.items || [];
+        const hasNestedTree =
+          combinedRes.items.length > 0 &&
+          combinedRes.items.some((it) => it.children && it.children.length > 0);
+        const treeList = hasNestedTree
+          ? combinedRes.items
+          : buildTreeFromFlat(flatList);
+        const rollupSum = flatList.reduce(
+          (acc, it) => acc + Number(it.direct_hours || 0),
+          0
+        );
+        set((s) => ({
+          spaces,
+          activeSpaceKey: spaceKey,
+          schema,
+          combinedSpacesIncluded:
+            combinedRes.spaces_included.length > 0
+              ? combinedRes.spaces_included
+              : spaces,
+          combinedConflictsSummary: combinedRes.conflicts_summary ?? null,
+          flatItems: flatList,
+          treeItems: treeList,
+          totalCount: flatList.length,
+          totalRollupHours: Number(rollupSum.toFixed(2)),
+          drawerRefreshTick: s.drawerRefreshTick + 1,
+          lastSsePulse: Date.now(),
+        }));
+        void get().loadFinOpsStatus();
+        return;
+      }
+
       const [schema, itemsRes, overview, wlRes] = await Promise.all([
         api.getSpaceSchema(spaceKey),
         api.getItems(spaceKey),
@@ -717,6 +987,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         drawerRefreshTick: s.drawerRefreshTick + 1,
         lastSsePulse: Date.now(),
       }));
+      void get().loadFinOpsStatus();
     } catch {
       // ignore transient background error
     }
@@ -881,6 +1152,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   setNewStatusModalOpen: (open, editing = null) =>
     set({ isNewStatusModalOpen: open, editingStatus: editing }),
   setNewFieldModalOpen: (open) => set({ isNewFieldModalOpen: open }),
+  setFinOpsModalOpen: (open) => set({ isFinOpsModalOpen: open }),
   cancelPendingBlocked: () => set({ pendingBlocked: null }),
 
   createWorkItem: async (payload) => {

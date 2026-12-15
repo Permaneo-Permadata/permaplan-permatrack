@@ -297,6 +297,20 @@ func (a *API) verifyGoogleIDToken(ctx context.Context, credential string) (email
 		return "", "", http.StatusServiceUnavailable, errors.New("GOOGLE_CLIENT_ID não configurado em produção")
 	}
 
+	trimmedCred := strings.TrimSpace(credential)
+	// F6 Hardening: Verify RS256 Google ID Token locally via cached JWKS first (< 1ms)
+	if a.jwks != nil && strings.Count(trimmedCred, ".") == 2 {
+		jEmail, jName, jErr := a.jwks.VerifyIDToken(ctx, trimmedCred, expectedClientID, a.nowFn())
+		if jErr == nil {
+			return jEmail, jName, http.StatusOK, nil
+		}
+		// Reject immediately on explicit cryptographic/claim validation errors;
+		// only fall back to Google tokeninfo if JWKS fetch/key lookup failed.
+		if errors.Is(jErr, errJWTInvalidToken) {
+			return "", "", http.StatusUnauthorized, jErr
+		}
+	}
+
 	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
@@ -304,7 +318,7 @@ func (a *API) verifyGoogleIDToken(ctx context.Context, credential string) (email
 	if endpoint == "" {
 		endpoint = "https://oauth2.googleapis.com/tokeninfo"
 	}
-	u := endpoint + "?id_token=" + url.QueryEscape(strings.TrimSpace(credential))
+	u := endpoint + "?id_token=" + url.QueryEscape(trimmedCred)
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, u, nil)
 	if err != nil {

@@ -756,6 +756,10 @@ export const GridView: React.FC = () => {
 
   return (
     <div className="pm-grid-wrap">
+      <div className="pm-mobile-desktop-hint" role="note">
+        Visualização condensada no celular — deslize horizontalmente ou use a aba Cards para ações rápidas.
+      </div>
+
       <datalist id="permaneo-areas-list">
         <option value="Dados & IA" />
         <option value="Governança Dados" />

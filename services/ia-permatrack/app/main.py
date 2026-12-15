@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import os
 import time
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Callable, Dict, List, Literal, Optional
 
 import uvicorn
 from fastapi import FastAPI, HTTPException
@@ -20,6 +20,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from . import __version__
+from .finops import get_finops_status, update_finops_config
+from .harn_engine import (
+    ActionType,
+    HarnEngineMode,
+    run_copilot_actions,
+    run_plan_card,
+)
 from .synthesizer import (
     CONTRACT_ENGINE_FALLBACK,
     CONTRACT_ENGINE_VERTEX,
@@ -303,10 +310,156 @@ class PredictSlaRiskResponse(BaseModel):
     latency_ms: int
 
 
+class FinOpsLedgerEntryPayload(BaseModel):
+    """Entrada individual do ledger FinOps 24h."""
+
+    timestamp_utc: str
+    route: str
+    model: str
+    tokens_in: int
+    tokens_out: int
+    cost_usd: float
+
+
+class FinOpsSpendSummaryPayload(BaseModel):
+    """Resumo compacto `spend_24h` embutido nas respostas das rotas `harnaissance`."""
+
+    spend_24h_usd: float
+    max_cost_usd_24h: float
+    remaining_usd: float
+    budget_exceeded: bool
+    calls_24h: int
+
+
+class FinOpsStatusResponse(FinOpsSpendSummaryPayload):
+    """Resposta completa de `GET /v1/finops/status` e `PATCH /v1/finops/config`."""
+
+    recent_entries: List[FinOpsLedgerEntryPayload] = Field(default_factory=list)
+
+
+class FinOpsConfigUpdateRequest(BaseModel):
+    """Payload de entrada de `PATCH /v1/finops/config` (rejeita negativo com HTTP 422)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    max_cost_usd_24h: float = Field(..., ge=0.0)
+
+
+class CopilotActionsRequest(BaseModel):
+    """Payload de entrada de `POST /v1/copilot-actions` (F1)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    space_key: str = Field(default="PDTI", min_length=1)
+    question: str = Field(..., min_length=1)
+    items_context: List[Any] = Field(default_factory=list)
+    users_context: List[Dict[str, Any]] = Field(default_factory=list)
+    areas_context: List[str] = Field(default_factory=list)
+
+    @field_validator("items_context", "users_context", mode="before")
+    @classmethod
+    def _none_to_empty_list(cls, val: Any) -> List[Any]:
+        if val is None:
+            return []
+        if isinstance(val, list):
+            return val
+        return [val]
+
+    @field_validator("areas_context", mode="before")
+    @classmethod
+    def _normalize_areas(cls, val: Any) -> List[str]:
+        return _coerce_string_list(val)
+
+
+class ProposedActionPayload(BaseModel):
+    """Ação estruturada proposta pelo Copiloto Agêntico aguardando confirmação humana."""
+
+    id: str
+    action_type: ActionType
+    space_key: str
+    title: str
+    description: str = ""
+    item_type: str = "Task"
+    priority: str = "medium"
+    status: str = "BACKLOG"
+    area: str = ""
+    assignee_id: str = ""
+    assignee_name: str = ""
+    parent_ref: str = ""
+    item_code: str = ""
+    due_date: str = ""
+    estimated_hours: float = 0.0
+    reason: str = ""
+
+
+class CopilotActionsResponse(BaseModel):
+    """Resposta contratual de `POST /v1/copilot-actions` (F1)."""
+
+    answer_markdown: str
+    cited_codes: List[str]
+    proposed_actions: List[ProposedActionPayload]
+    questions: List[str]
+    model: str
+    engine_mode: HarnEngineMode
+    latency_ms: int
+    spend_24h: FinOpsSpendSummaryPayload
+
+
+class PlanCardRequest(BaseModel):
+    """Payload de entrada de `POST /v1/plan-card` (F2)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    space_key: str = Field(default="PDTI", min_length=1)
+    item_code: str = Field(default="")
+    title: str = Field(..., min_length=1)
+    description: str = Field(default="")
+    item_type: str = Field(default="Task")
+    area: str = Field(default="")
+    existing_subtasks: List[str] = Field(default_factory=list)
+    available_areas: List[str] = Field(default_factory=list)
+
+    @field_validator("item_code", "description", "item_type", "area", mode="before")
+    @classmethod
+    def _none_to_str(cls, val: Any) -> str:
+        return "" if val is None else str(val)
+
+    @field_validator("existing_subtasks", "available_areas", mode="before")
+    @classmethod
+    def _coerce_plan_lists(cls, val: Any) -> List[str]:
+        return _coerce_string_list(val)
+
+
+class SuggestedSubtaskPayload(BaseModel):
+    """Subtarefa prática sugerida pelo Planner IA de Card (F2)."""
+
+    title: str
+    item_type: str
+    priority: str
+    estimated_hours: float
+    area: str
+
+
+class PlanCardResponse(BaseModel):
+    """Resposta contratual de `POST /v1/plan-card` (F2)."""
+
+    refined_description: str
+    acceptance_criteria: List[str]
+    clarifying_questions: List[str]
+    suggested_subtasks: List[SuggestedSubtaskPayload]
+    suggested_touches: List[str]
+    model: str
+    engine_mode: HarnEngineMode
+    latency_ms: int
+    spend_24h: FinOpsSpendSummaryPayload
+
+
 def create_app(
     *,
     synthesizer: Optional[CognitiveSynthesizer] = None,
     telemetry_writer: Optional[TelemetryWriter] = None,
+    llm_copilot_actions_fn: Optional[Callable[..., tuple[Dict[str, Any], int, int]]] = None,
+    llm_plan_card_fn: Optional[Callable[..., tuple[Dict[str, Any], int, int]]] = None,
 ) -> FastAPI:
     """Factory do aplicativo FastAPI permitindo injeção determinística em testes."""
     cog = synthesizer or CognitiveSynthesizer()
@@ -487,7 +640,7 @@ def create_app(
                 )
             )
         fallback_count = sum(
-            1 for r in results if r.engine_mode == CONTRACT_ENGINE_FALLBACK
+            1 for r in results if r.engine_mode in (CONTRACT_ENGINE_FALLBACK, "fallback_n0")
         )
         latency_ms = max(1, int((time.perf_counter() - started) * 1000))
         return JustifyWorklogsBatchResponse(
@@ -602,6 +755,127 @@ def create_app(
             "interacao_id": fb.interacao_id,
             "verdict": fb.verdict,
         }
+
+    @application.get("/v1/finops/status", response_model=FinOpsStatusResponse)
+    def get_finops_status_route() -> FinOpsStatusResponse:
+        status_dict = get_finops_status()
+        return FinOpsStatusResponse(**status_dict)
+
+    @application.patch("/v1/finops/config", response_model=FinOpsStatusResponse)
+    def patch_finops_config_route(req: FinOpsConfigUpdateRequest) -> FinOpsStatusResponse:
+        try:
+            updated = update_finops_config(req.max_cost_usd_24h)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return FinOpsStatusResponse(**updated)
+
+    @application.post("/v1/copilot-actions", response_model=CopilotActionsResponse)
+    def post_copilot_actions(req: CopilotActionsRequest) -> CopilotActionsResponse:
+        with otel_span("post_copilot_actions", {"space_key": req.space_key}):
+            outcome = run_copilot_actions(
+                space_key=req.space_key,
+                question=req.question,
+                items_context=req.items_context,
+                users_context=req.users_context,
+                areas_context=req.areas_context,
+                llm_fn=llm_copilot_actions_fn,
+            )
+
+        telemetry.record_interaction(
+            endpoint="/v1/copilot-actions",
+            space_key=req.space_key,
+            subject_key=req.question[:120],
+            request_payload_for_hash={
+                "space_key": req.space_key,
+                "question": req.question,
+                "items_count": len(req.items_context),
+                "users_count": len(req.users_context),
+                "areas_count": len(req.areas_context),
+            },
+            engine_mode=outcome.engine_mode,
+            modelo=outcome.model,
+            input_tokens=outcome.input_tokens,
+            output_tokens=outcome.output_tokens,
+            latency_ms=outcome.latency_ms,
+            status="success" if outcome.engine_mode == "vertex" else "fallback_n0",
+            pii_masked=outcome.pii_masked,
+            faithfulness_passed=outcome.faithfulness_passed,
+            hallucinated_codes_blocked=outcome.hallucinated_codes_blocked,
+            metadata={
+                "proposed_actions_count": len(outcome.proposed_actions),
+                "questions_count": len(outcome.questions),
+                "cited_codes": outcome.cited_codes,
+            },
+        )
+
+        return CopilotActionsResponse(
+            answer_markdown=outcome.answer_markdown,
+            cited_codes=outcome.cited_codes,
+            proposed_actions=[
+                ProposedActionPayload(**a.to_dict()) for a in outcome.proposed_actions
+            ],
+            questions=outcome.questions,
+            model=outcome.model,
+            engine_mode=outcome.engine_mode,
+            latency_ms=outcome.latency_ms,
+            spend_24h=FinOpsSpendSummaryPayload(**outcome.spend_24h),
+        )
+
+    @application.post("/v1/plan-card", response_model=PlanCardResponse)
+    def post_plan_card(req: PlanCardRequest) -> PlanCardResponse:
+        with otel_span("post_plan_card", {"space_key": req.space_key, "item_code": req.item_code}):
+            outcome = run_plan_card(
+                space_key=req.space_key,
+                item_code=req.item_code,
+                title=req.title,
+                description=req.description,
+                item_type=req.item_type,
+                area=req.area,
+                existing_subtasks=req.existing_subtasks,
+                available_areas=req.available_areas,
+                llm_fn=llm_plan_card_fn,
+            )
+
+        telemetry.record_interaction(
+            endpoint="/v1/plan-card",
+            space_key=req.space_key,
+            subject_key=f"{req.item_code}|{req.title[:80]}",
+            request_payload_for_hash={
+                "space_key": req.space_key,
+                "item_code": req.item_code,
+                "title": req.title,
+                "item_type": req.item_type,
+                "area": req.area,
+            },
+            engine_mode=outcome.engine_mode,
+            modelo=outcome.model,
+            input_tokens=outcome.input_tokens,
+            output_tokens=outcome.output_tokens,
+            latency_ms=outcome.latency_ms,
+            work_item_code=req.item_code or None,
+            status="success" if outcome.engine_mode == "vertex" else "fallback_n0",
+            pii_masked=outcome.pii_masked,
+            faithfulness_passed=True,
+            metadata={
+                "criteria_count": len(outcome.acceptance_criteria),
+                "subtasks_count": len(outcome.suggested_subtasks),
+                "touches": outcome.suggested_touches,
+            },
+        )
+
+        return PlanCardResponse(
+            refined_description=outcome.refined_description,
+            acceptance_criteria=outcome.acceptance_criteria,
+            clarifying_questions=outcome.clarifying_questions,
+            suggested_subtasks=[
+                SuggestedSubtaskPayload(**s.to_dict()) for s in outcome.suggested_subtasks
+            ],
+            suggested_touches=outcome.suggested_touches,
+            model=outcome.model,
+            engine_mode=outcome.engine_mode,
+            latency_ms=outcome.latency_ms,
+            spend_24h=FinOpsSpendSummaryPayload(**outcome.spend_24h),
+        )
 
     @application.post("/v1/workspace/directory")
     def post_workspace_directory() -> Dict[str, Any]:

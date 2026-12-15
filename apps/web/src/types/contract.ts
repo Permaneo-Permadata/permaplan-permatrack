@@ -135,9 +135,18 @@ export interface ProgressBreakdown {
   children_count: number;
 }
 
+export interface ConflictAlert {
+  kind: 'resource_collision' | 'assignee_overload' | string;
+  severity: 'warning' | 'critical' | string;
+  related_code?: string;
+  resource?: string;
+  message: string;
+}
+
 export interface WorkItem {
   id: string;
   space_key: string;
+  space_name?: string;
   code: string;
   parent_id: string | null;
   parent_code: string;
@@ -167,6 +176,8 @@ export interface WorkItem {
   blocked_reason: string;
   custom_values: Record<string, unknown>;
   dependencies: string[];
+  touches?: string[];
+  conflicts?: ConflictAlert[];
   progress_breakdown: ProgressBreakdown;
   children: WorkItem[];
 }
@@ -289,11 +300,139 @@ export interface WorklogsResponse {
   daily_capacity_hours: number;
 }
 
+export interface FinOpsSpendEntry {
+  ts?: string;
+  route?: string;
+  model?: string;
+  tokens_in?: number;
+  tokens_out?: number;
+  cost_usd?: number;
+}
+
+export interface FinOpsStatus {
+  spend_24h_usd: number;
+  max_cost_usd_24h: number;
+  remaining_usd: number;
+  budget_exceeded: boolean;
+  calls_24h: number;
+  recent_entries?: FinOpsSpendEntry[];
+  oidc_jwks_enabled?: boolean;
+  origin_guard_enabled?: boolean;
+  sandbox_mode?: boolean;
+}
+
+export type ProposedActionType = 'create_item' | 'move_status' | 'assign_user';
+
+export interface ProposedAction {
+  id: string;
+  action_type: ProposedActionType | string;
+  space_key?: string;
+  title: string;
+  description?: string;
+  item_type?: ItemType;
+  priority?: Priority;
+  status?: string;
+  area?: string;
+  assignee_id?: string;
+  assignee_name?: string;
+  parent_ref?: string;
+  item_code?: string;
+  due_date?: string;
+  estimated_hours?: number;
+  reason?: string;
+}
+
 export interface CopilotResponse {
   answer_markdown: string;
   cited_codes: string[];
+  proposed_actions?: ProposedAction[];
+  questions?: string[];
   model: string;
+  engine_mode?: string;
   latency_ms: number;
+  spend_24h?: FinOpsStatus;
+}
+
+export interface ApplyCopilotActionsResponse {
+  ok: boolean;
+  applied_count: number;
+  created_items?: WorkItem[];
+  updated_items?: WorkItem[];
+}
+
+export interface CardPlanSubtask {
+  title: string;
+  item_type?: ItemType;
+  priority?: Priority;
+  estimated_hours?: number;
+  area?: string;
+}
+
+export interface CardPlanResponse {
+  refined_description: string;
+  acceptance_criteria: string[];
+  clarifying_questions: string[];
+  suggested_subtasks: CardPlanSubtask[];
+  suggested_touches: string[];
+  model?: string;
+  engine_mode?: string;
+  latency_ms?: number;
+  spend_24h?: FinOpsStatus;
+}
+
+export interface ApplyWorkItemPlanRequest {
+  refined_description: string;
+  acceptance_criteria: string[];
+  suggested_touches: string[];
+  subtasks: CardPlanSubtask[];
+}
+
+export interface ApplyWorkItemPlanResponse {
+  ok: boolean;
+  item: WorkItem;
+  created_subtasks?: WorkItem[];
+}
+
+export interface CombinedConflictsSummary {
+  total_alerts: number;
+  resource_collisions: number;
+  assignee_overloads: number;
+}
+
+export interface CombinedItemsResponse {
+  spaces_included: Space[];
+  group_applied?: { id: string; name: string } | null;
+  items: WorkItem[];
+  flat: WorkItem[];
+  conflicts_summary?: CombinedConflictsSummary;
+}
+
+export type AgentRunEventType =
+  | 'pr_opened'
+  | 'pr_merged'
+  | 'agent_completed'
+  | 'agent_failed';
+
+export interface AgentRunPayload {
+  item_id?: string;
+  item_code?: string;
+  event_type: AgentRunEventType;
+  agent_name?: string;
+  branch?: string;
+  pr_url?: string;
+  commits?: string[];
+  tokens_in?: number;
+  tokens_out?: number;
+  cost_usd?: number;
+  duration_mins?: number;
+  summary?: string;
+}
+
+export interface AgentRunResponse {
+  ok: boolean;
+  item?: WorkItem;
+  worklog?: PermaTrackWorklog;
+  ledger_event_id?: string;
 }
 
 export interface AiPlannedTask {

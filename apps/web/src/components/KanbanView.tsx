@@ -5,6 +5,7 @@ import {
 } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { combine } from '@atlaskit/pragmatic-drag-and-drop/combine';
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronRight,
   Flag,
@@ -45,6 +46,7 @@ const KanbanCardItem: React.FC<{
   const priorities = useAppStore((s) => s.schema.priorities);
   const statuses = useAppStore((s) => s.schema.statuses);
   const flatItems = useAppStore((s) => s.flatItems);
+  const combinedMode = useAppStore((s) => s.combinedMode);
 
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -105,6 +107,24 @@ const KanbanCardItem: React.FC<{
       {/* ZONA 1: Código em linha única à esquerda + Pílula contida do Responsável à direita */}
       <div className="pm-kcard-top">
         <div className="pm-kcard-code">
+          {combinedMode && item.space_key && (
+            <span
+              title={item.space_name || `Espaço ${item.space_key}`}
+              style={{
+                fontSize: 9.5,
+                fontWeight: 800,
+                padding: '1px 5px',
+                borderRadius: 4,
+                background: '#EEF0FA',
+                color: '#3A4183',
+                border: '1px solid #D8DCF2',
+                lineHeight: 1.3,
+                flexShrink: 0,
+              }}
+            >
+              [{item.space_key}]
+            </span>
+          )}
           <span
             title={typeMeta.label}
             style={{ color: typeMeta.color, fontSize: 12, lineHeight: 1 }}
@@ -194,6 +214,47 @@ const KanbanCardItem: React.FC<{
             style={{ verticalAlign: 'middle', marginRight: 4 }}
           />
           {item.blocked_reason}
+        </div>
+      )}
+
+      {/* F4: Alertas Determinísticos N0 de Conflito & Sobrecarga */}
+      {item.conflicts && item.conflicts.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4,
+            marginTop: 6,
+          }}
+        >
+          {item.conflicts.map((cf, idx) => {
+            const isCrit = cf.severity === 'critical';
+            return (
+              <div
+                key={`${cf.kind}-${idx}`}
+                title={cf.message}
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 5,
+                  padding: '4px 7px',
+                  borderRadius: 6,
+                  background: isCrit ? '#FEE2E2' : '#FEF3C7',
+                  color: isCrit ? '#991B1B' : '#92400E',
+                  border: `1px solid ${isCrit ? '#FECACA' : '#FDE68A'}`,
+                  fontSize: 10.5,
+                  fontWeight: 700,
+                  lineHeight: 1.35,
+                }}
+              >
+                <AlertTriangle
+                  size={11}
+                  style={{ flexShrink: 0, marginTop: 1 }}
+                />
+                <span>{cf.message}</span>
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -643,7 +704,9 @@ export const KanbanView: React.FC = () => {
           it.title.toLowerCase().includes(q) ||
           it.area.toLowerCase().includes(q) ||
           it.status.toLowerCase().includes(q) ||
-          it.parent_title.toLowerCase().includes(q)
+          it.parent_title.toLowerCase().includes(q) ||
+          it.space_key.toLowerCase().includes(q) ||
+          (it.space_name || '').toLowerCase().includes(q)
         );
       })
       .sort((a, b) => a.lexorank - b.lexorank);

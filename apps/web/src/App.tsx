@@ -22,8 +22,8 @@ import {
 } from './components/ActionModals';
 import { AdminPanelView } from './components/AdminPanelView';
 import { AdminUsersModal } from './components/AdminUsersModal';
-import { AiEpicPlannerModal } from './components/AiEpicPlannerModal';
 import { CopilotDrawer } from './components/CopilotDrawer';
+import { FinOpsModal } from './components/FinOpsModal';
 import { GridView } from './components/GridView';
 import { KanbanView } from './components/KanbanView';
 import { OverviewView } from './components/OverviewView';
@@ -72,6 +72,13 @@ export const App: React.FC = () => {
   const spaces = useAppStore((s) => s.spaces);
   const activeSpaceKey = useAppStore((s) => s.activeSpaceKey);
   const schema = useAppStore((s) => s.schema);
+  const combinedMode = useAppStore((s) => s.combinedMode);
+  const combinedGroupId = useAppStore((s) => s.combinedGroupId);
+  const combinedSpacesIncluded = useAppStore((s) => s.combinedSpacesIncluded);
+  const combinedConflictsSummary = useAppStore(
+    (s) => s.combinedConflictsSummary
+  );
+  const orgGroups = useAppStore((s) => s.orgGroups);
 
   const activeView = useAppStore((s) => s.activeView);
   const setActiveView = useAppStore((s) => s.setActiveView);
@@ -240,6 +247,9 @@ export const App: React.FC = () => {
 
   const activeSpaceObj =
     spaces.find((s) => s.key === activeSpaceKey) || schema.space;
+  const activeCombinedGroup = combinedGroupId
+    ? orgGroups.find((g) => g.id === combinedGroupId)
+    : undefined;
   const hasNoDelegatedSpace = !loadingInitial && spaces.length === 0;
   const effectiveSpaceRole = resolveEffectiveSpaceRole(
     currentUser,
@@ -460,16 +470,59 @@ export const App: React.FC = () => {
             {/* Subbarra com Título do Espaço e Mode Switcher das 5 Visões */}
             <div className="pm-workspace-bar">
               <div className="pm-space-headline">
-                <span className="pm-space-key-badge">{activeSpaceKey}</span>
+                <span
+                  className="pm-space-key-badge"
+                  style={
+                    combinedMode
+                      ? {
+                          background: '#6467C1',
+                          color: '#FFFFFF',
+                          borderColor: '#585CAF',
+                        }
+                      : undefined
+                  }
+                >
+                  {combinedMode ? 'CONSOLIDADO' : activeSpaceKey}
+                </span>
                 <div>
                   <h1>
-                    {activeSpaceObj?.name
-                      ? `${activeSpaceObj.name} · ${VIEW_TITLES[activeView]}`
-                      : VIEW_TITLES[activeView]}
+                    {combinedMode
+                      ? `Visão Consolidada (${combinedSpacesIncluded.length || spaces.length} espaços)${activeCombinedGroup ? ` · ${activeCombinedGroup.name}` : ''} · ${VIEW_TITLES[activeView]}`
+                      : activeSpaceObj?.name
+                        ? `${activeSpaceObj.name} · ${VIEW_TITLES[activeView]}`
+                        : VIEW_TITLES[activeView]}
                   </h1>
-                  <div className="pm-space-meta tabular-nums">
-                    {totalCount} tickets ativos · Total de horas alocadas:{' '}
-                    <strong>{formatHours(totalRollupHours)}</strong>
+                  <div
+                    className="pm-space-meta tabular-nums"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <span>
+                      {totalCount} tickets ativos · Total de horas alocadas:{' '}
+                      <strong>{formatHours(totalRollupHours)}</strong>
+                    </span>
+                    {combinedMode &&
+                      combinedConflictsSummary &&
+                      combinedConflictsSummary.total_alerts > 0 && (
+                        <span
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 700,
+                            padding: '1px 8px',
+                            borderRadius: 999,
+                            background: '#FEF3C7',
+                            color: '#92400E',
+                            border: '1px solid #FDE68A',
+                          }}
+                        >
+                          ⚠ {combinedConflictsSummary.total_alerts} alerta(s) de
+                          conflito/sobrecarga
+                        </span>
+                      )}
                   </div>
                 </div>
               </div>
@@ -511,7 +564,6 @@ export const App: React.FC = () => {
       {/* Drawers e Modais Globais */}
       <TicketDrawer />
       <CopilotDrawer />
-      <AiEpicPlannerModal />
       <SpacePermissionsModal />
       <CreateSpaceModal />
       <AdminUsersModal />
@@ -520,6 +572,7 @@ export const App: React.FC = () => {
       <NoCodeStatusModal />
       <NoCodePrioritiesModal />
       <NoCodeFieldModal />
+      <FinOpsModal />
       <LoginModal />
 
       {renderToasts()}

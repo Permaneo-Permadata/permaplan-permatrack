@@ -42,6 +42,11 @@
   - **E2E Cross-Platform & CI (`G14`):** `tests/e2e_full_stack.mjs` adaptado para Linux/macOS/Windows (`IA_PYTHON_BIN`, `PERMAPLAN_API_BIN`); adicionado job `e2e-full-stack` no `.github/workflows/ci.yml` em `ubuntu-latest`.
   - **DataOps Incremental & BigQuery (`G15`, `G16`):** `scripts/migrate_jira.py` atualizado com os 17 colaboradores oficiais e flag `--since-days`; criado `scripts/export_bigquery_lineage.py` (`N0`) para exportação NDJSON/BigQuery de `work_items`, `issue_activity_ledger` e `permatrack_worklogs`.
   - **Documentação & Mapa V3 (`G18`):** Atualizados `RECAP.md`, `DevOps.md`, `DataOps.md`, `IAOps.md`, `MLOps.md`, `README.md` e `mapa.html` (100% offline).
+- **`2026-12-15` — PermaPlan Mobile Executivo V1 (`Nível 1 + 2`: Web Mobile-First + PWA + `ADR_002`):**
+  - **Camada PWA (`T1`):** Gerados ícones PNG oficiais (`192`, `512`, `180` px via `scripts/generate_pwa_icons.py`), criados `manifest.webmanifest`, `sw.js` (`NetworkOnly` estrito para `/api/*`), `offline.html`, `src/utils/pwa.ts` e `PwaInstallBanner.tsx` (Android 1-toque + iOS Safari).
+  - **Shell Mobile-First & SSE (`T2`):** Criados `MobileBottomNav.tsx` (4 abas de polegar + badge `BLOCKED`) e `src/styles/mobile.css` (`100dvh`, safe areas, off-canvas `Sidebar`, `Topbar` responsiva, drawers full-screen em `<= 768px`, zero regressão Desktop) + reconexão silenciosa de `SSE` em `visibilitychange`/`online` + rota `/m`.
+  - **Visões Touch (`T3`):** `KanbanView` com pílulas de coluna e `<select>` de status touch (preservando trava `422` em `BLOCKED`), 3 chips executivos de 1 toque no `CopilotDrawer` e ergonomia mobile em `TicketDrawer`, `OverviewView`, `PermaTrackView`, `GridView` e `ProjectGanttView`.
+  - **Infra & Ponte App Profissional (`T4`):** `deploy/nginx.conf` atualizado com headers de cache PWA (`no-cache` em `/sw.js`) e publicada `docs/ADR_002_MOBILE_STRATEGY.md` preparando o terreno para o futuro App Profissional (`Nível 4/5`). Homologação `tsc`, `vite build` e E2E (`10/10`) aprovadas.
 
 ---
 

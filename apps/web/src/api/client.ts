@@ -1,10 +1,18 @@
 import type {
+  AgentRunPayload,
+  AgentRunResponse,
   AiPlanEpicRequest,
   AiPlanEpicResponse,
+  ApplyCopilotActionsResponse,
+  ApplyWorkItemPlanRequest,
+  ApplyWorkItemPlanResponse,
   AuditEntry,
+  CardPlanResponse,
+  CombinedItemsResponse,
   Comment,
   CopilotResponse,
   CustomFieldDef,
+  FinOpsStatus,
   GanttCascadeRequest,
   GanttCascadeResponse,
   ItemDetailResponse,
@@ -16,6 +24,7 @@ import type {
   OverviewWidgetId,
   PermaTrackWorklog,
   PriorityDef,
+  ProposedAction,
   Role,
   Space,
   SpaceMember,
@@ -124,6 +133,7 @@ export function normalizeWorkItem(raw: Partial<WorkItem>): WorkItem {
   return {
     id: raw.id || '',
     space_key: raw.space_key || 'PDTI',
+    space_name: raw.space_name || undefined,
     code: raw.code || '',
     parent_id: raw.parent_id ?? null,
     parent_code: raw.parent_code || '',
@@ -156,6 +166,8 @@ export function normalizeWorkItem(raw: Partial<WorkItem>): WorkItem {
         ? raw.custom_values
         : {},
     dependencies: Array.isArray(raw.dependencies) ? raw.dependencies : [],
+    touches: Array.isArray(raw.touches) ? raw.touches : undefined,
+    conflicts: Array.isArray(raw.conflicts) ? raw.conflicts : undefined,
     progress_breakdown: {
       done_pct: Number(pb.done_pct ?? 0),
       active_pct: Number(pb.active_pct ?? 0),
@@ -925,4 +937,118 @@ export const api = {
         body: JSON.stringify(payload),
       }
     ),
+
+  // ==================== HARN SANDBOX (F1 - F6) ====================
+
+  applyCopilotActions: async (
+    spaceKey: string,
+    actions: ProposedAction[]
+  ): Promise<ApplyCopilotActionsResponse> => {
+    const res = await requestJson<ApplyCopilotActionsResponse>(
+      '/api/copilot/apply-actions',
+      {
+        method: 'POST',
+        body: JSON.stringify({ space_key: spaceKey, actions }),
+      }
+    );
+    return {
+      ok: Boolean(res.ok),
+      applied_count: Number(res.applied_count ?? 0),
+      created_items: Array.isArray(res.created_items)
+        ? res.created_items.map(normalizeWorkItem)
+        : [],
+      updated_items: Array.isArray(res.updated_items)
+        ? res.updated_items.map(normalizeWorkItem)
+        : [],
+    };
+  },
+
+  planWorkItem: (itemId: string) =>
+    requestJson<CardPlanResponse>(
+      `/api/items/${encodeURIComponent(itemId)}/plan`,
+      {
+        method: 'POST',
+        body: JSON.stringify({}),
+      }
+    ),
+
+  applyWorkItemPlan: async (
+    itemId: string,
+    payload: ApplyWorkItemPlanRequest
+  ): Promise<ApplyWorkItemPlanResponse> => {
+    const res = await requestJson<ApplyWorkItemPlanResponse>(
+      `/api/items/${encodeURIComponent(itemId)}/apply-plan`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
+    return {
+      ok: Boolean(res.ok),
+      item: normalizeWorkItem(res.item || {}),
+      created_subtasks: Array.isArray(res.created_subtasks)
+        ? res.created_subtasks.map(normalizeWorkItem)
+        : [],
+    };
+  },
+
+  getCombinedItems: async (params?: {
+    group_id?: string;
+    space_keys?: string[];
+  }): Promise<CombinedItemsResponse> => {
+    const qs = new URLSearchParams();
+    if (params?.group_id) qs.set('group_id', params.group_id);
+    if (params?.space_keys && params.space_keys.length > 0) {
+      qs.set('space_keys', params.space_keys.join(','));
+    }
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const res = await requestJson<
+      Partial<CombinedItemsResponse> & {
+        flat_items?: WorkItem[];
+        tree_items?: WorkItem[];
+      }
+    >(`/api/spaces/combined/items${suffix}`);
+    const rawFlat = Array.isArray(res.flat)
+      ? res.flat
+      : Array.isArray(res.flat_items)
+        ? res.flat_items
+        : Array.isArray(res.items)
+          ? res.items
+          : [];
+    const rawTree = Array.isArray(res.items)
+      ? res.items
+      : Array.isArray(res.tree_items)
+        ? res.tree_items
+        : rawFlat;
+    return {
+      spaces_included: Array.isArray(res.spaces_included)
+        ? res.spaces_included
+        : [],
+      group_applied: res.group_applied ?? null,
+      items: rawTree.map(normalizeWorkItem),
+      flat: rawFlat.map(normalizeWorkItem),
+      conflicts_summary: res.conflicts_summary,
+    };
+  },
+
+  triggerAgentRunWebhook: async (
+    payload: AgentRunPayload
+  ): Promise<AgentRunResponse> => {
+    const res = await requestJson<AgentRunResponse>('/api/webhooks/agent-run', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return {
+      ...res,
+      item: res.item ? normalizeWorkItem(res.item) : undefined,
+    };
+  },
+
+  getFinOpsStatus: () => requestJson<FinOpsStatus>('/api/finops/status'),
+
+  updateFinOpsConfig: (maxCostUsd24h: number) =>
+    requestJson<FinOpsStatus>('/api/finops/config', {
+      method: 'PATCH',
+      body: JSON.stringify({ max_cost_usd_24h: maxCostUsd24h }),
+    }),
 };

@@ -1333,6 +1333,26 @@ func (s *Store) listItemComments(ctx context.Context, itemID string) ([]models.C
 	return out, rows.Err()
 }
 
+func (s *Store) AppendLedgerEvent(ctx context.Context, spaceKey, itemID, actorID, eventType, fieldName, fromValue, toValue, note string, payload map[string]any, now time.Time) (string, error) {
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	payloadBytes, err := json.Marshal(payload)
+	if err != nil {
+		payloadBytes = []byte("{}")
+	}
+	ledID := shortID("led")
+	nowStr := formatTimeUTC(now)
+	q := s.rebind(`
+		INSERT INTO issue_activity_ledger (id, space_key, item_id, actor_id, event_type, field_name, from_value, to_value, note, payload, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`)
+	if _, err := s.db.ExecContext(ctx, q, ledID, strings.ToUpper(strings.TrimSpace(spaceKey)), itemID, actorID, eventType, fieldName, fromValue, toValue, note, string(payloadBytes), nowStr); err != nil {
+		return "", err
+	}
+	return ledID, nil
+}
+
 func (s *Store) listItemLedger(ctx context.Context, itemID string) ([]models.LedgerEvent, error) {
 	q := s.rebind(`
 		SELECT l.id, l.space_key, l.item_id, l.actor_id, u.name, u.initials,

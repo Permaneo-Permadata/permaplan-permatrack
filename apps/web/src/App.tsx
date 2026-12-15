@@ -26,9 +26,11 @@ import { CopilotDrawer } from './components/CopilotDrawer';
 import { FinOpsModal } from './components/FinOpsModal';
 import { GridView } from './components/GridView';
 import { KanbanView } from './components/KanbanView';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { OverviewView } from './components/OverviewView';
 import { PermaTrackView } from './components/PermaTrackView';
 import { ProjectGanttView } from './components/ProjectGanttView';
+import { PwaInstallBanner } from './components/PwaInstallBanner';
 import { Sidebar } from './components/Sidebar';
 import { SpacePermissionsModal } from './components/SpacePermissionsModal';
 import { TicketDrawer } from './components/TicketDrawer';
@@ -574,6 +576,8 @@ export const App: React.FC = () => {
       <NoCodeFieldModal />
       <FinOpsModal />
       <LoginModal />
+      <MobileBottomNav />
+      <PwaInstallBanner />
 
       {renderToasts()}
     </div>

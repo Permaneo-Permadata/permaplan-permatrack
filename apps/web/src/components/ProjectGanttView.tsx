@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronRight,
   Crosshair,
@@ -50,6 +51,7 @@ export const ProjectGanttView: React.FC = () => {
   const openCreateModal = useAppStore((s) => s.openCreateModal);
   const pushToast = useAppStore((s) => s.pushToast);
   const activeSpaceKey = useAppStore((s) => s.activeSpaceKey);
+  const combinedMode = useAppStore((s) => s.combinedMode);
   const isOfflineFallback = useAppStore((s) => s.isOfflineFallback);
   const refreshWorkspaceSilently = useAppStore(
     (s) => s.refreshWorkspaceSilently
@@ -503,6 +505,24 @@ export const ProjectGanttView: React.FC = () => {
                       <span style={{ width: 14, flexShrink: 0 }} />
                     )}
 
+                    {combinedMode && item.space_key && (
+                      <span
+                        title={item.space_name || `Espaço ${item.space_key}`}
+                        style={{
+                          fontSize: 9.5,
+                          fontWeight: 800,
+                          padding: '1px 5px',
+                          borderRadius: 4,
+                          background: '#EEF0FA',
+                          color: '#3A4183',
+                          border: '1px solid #D8DCF2',
+                          flexShrink: 0,
+                          lineHeight: 1.3,
+                        }}
+                      >
+                        [{item.space_key}]
+                      </span>
+                    )}
                     <span
                       title={typeMeta.label}
                       style={{
@@ -538,6 +558,51 @@ export const ProjectGanttView: React.FC = () => {
                     >
                       {item.title}
                     </span>
+
+                    {item.conflicts && item.conflicts.length > 0 && (
+                      <span
+                        title={item.conflicts.map((c) => c.message).join(' · ')}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 3,
+                          fontSize: 9.5,
+                          fontWeight: 700,
+                          padding: '1px 6px',
+                          borderRadius: 999,
+                          background: item.conflicts.some(
+                            (c) => c.severity === 'critical'
+                          )
+                            ? '#FEE2E2'
+                            : '#FEF3C7',
+                          color: item.conflicts.some(
+                            (c) => c.severity === 'critical'
+                          )
+                            ? '#991B1B'
+                            : '#92400E',
+                          border: `1px solid ${
+                            item.conflicts.some((c) => c.severity === 'critical')
+                              ? '#FECACA'
+                              : '#FDE68A'
+                          }`,
+                          flexShrink: 0,
+                          maxWidth: 150,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        <AlertTriangle size={10} style={{ flexShrink: 0 }} />
+                        <span
+                          style={{
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {item.conflicts[0].message}
+                        </span>
+                      </span>
+                    )}
 
                     {item.level < 2 && (
                       <button
@@ -780,6 +845,13 @@ export const ProjectGanttView: React.FC = () => {
                 const leftPx = startOffsetDays * pxPerDay;
                 const widthPx = Math.max(22, durationDays * pxPerDay);
                 const barTheme = resolveItemSemanticTheme(item);
+                const primaryConflict =
+                  item.conflicts && item.conflicts.length > 0
+                    ? item.conflicts[0]
+                    : null;
+                const conflictIsCritical = Boolean(
+                  item.conflicts?.some((c) => c.severity === 'critical')
+                );
 
                 return (
                   <div
@@ -793,15 +865,17 @@ export const ProjectGanttView: React.FC = () => {
                         width: widthPx,
                         background: barTheme.bar,
                         color: barTheme.barText,
-                        border: barTheme.barBorder
-                          ? `1.5px solid ${barTheme.barBorder}`
-                          : undefined,
+                        border: primaryConflict
+                          ? `1.5px solid ${conflictIsCritical ? '#DC4C4C' : '#D99B26'}`
+                          : barTheme.barBorder
+                            ? `1.5px solid ${barTheme.barBorder}`
+                            : undefined,
                         outline:
                           linkingFromId === item.id
                             ? '2px solid #051235'
                             : undefined,
                       }}
-                      title={`${item.code} · ${formatShortDate(start)} → ${formatShortDate(due)} (Arraste para mover, puxe as bordas para ajustar prazo)`}
+                      title={`${item.code} · ${formatShortDate(start)} → ${formatShortDate(due)}${primaryConflict ? ` · ⚠ ${item.conflicts!.map((c) => c.message).join(' | ')}` : ''} (Arraste para mover, puxe as bordas para ajustar prazo)`}
                       onClick={(e) => {
                         e.stopPropagation();
                         if (linkingFromId) {
@@ -882,6 +956,36 @@ export const ProjectGanttView: React.FC = () => {
                         }}
                       />
                     </div>
+
+                    {primaryConflict && (
+                      <div
+                        title={item.conflicts!.map((c) => c.message).join(' · ')}
+                        style={{
+                          position: 'absolute',
+                          left: leftPx + widthPx + 10,
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          padding: '2px 7px',
+                          borderRadius: 999,
+                          background: conflictIsCritical
+                            ? '#FEE2E2'
+                            : '#FEF3C7',
+                          color: conflictIsCritical ? '#991B1B' : '#92400E',
+                          border: `1px solid ${conflictIsCritical ? '#FECACA' : '#FDE68A'}`,
+                          fontSize: 10,
+                          fontWeight: 700,
+                          whiteSpace: 'nowrap',
+                          zIndex: 4,
+                          pointerEvents: 'none',
+                        }}
+                      >
+                        <AlertTriangle size={10} />
+                        <span>{primaryConflict.message}</span>
+                      </div>
+                    )}
                   </div>
                 );
               })}

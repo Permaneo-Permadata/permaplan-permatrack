@@ -6,6 +6,7 @@ import {
   Clock,
   FolderPlus,
   KanbanSquare,
+  Layers,
   ShieldCheck,
   Table2,
 } from 'lucide-react';
@@ -32,6 +33,10 @@ export const Sidebar: React.FC = () => {
   const activeSpaceKey = useAppStore((s) => s.activeSpaceKey);
   const schema = useAppStore((s) => s.schema);
   const switchSpace = useAppStore((s) => s.switchSpace);
+  const combinedMode = useAppStore((s) => s.combinedMode);
+  const combinedGroupId = useAppStore((s) => s.combinedGroupId);
+  const setCombinedMode = useAppStore((s) => s.setCombinedMode);
+  const orgGroups = useAppStore((s) => s.orgGroups);
   const setCreateSpaceModalOpen = useAppStore(
     (s) => s.setCreateSpaceModalOpen
   );
@@ -183,7 +188,7 @@ export const Sidebar: React.FC = () => {
             style={{ maxHeight: 196, overflowY: 'auto' }}
           >
             {spaces.map((sp) => {
-              const isActive = sp.key === activeSpaceKey;
+              const isActive = !combinedMode && sp.key === activeSpaceKey;
               return (
                 <button
                   key={sp.key}
@@ -226,6 +231,86 @@ export const Sidebar: React.FC = () => {
                 </button>
               );
             })}
+          </div>
+
+          {/* F3: Combined Board Multi-Espaço & Filtro por Grupo Multidisciplinar */}
+          <div style={{ marginTop: 6 }}>
+            <button
+              type="button"
+              className={`pm-side-btn ${combinedMode ? 'active' : ''}`}
+              style={{
+                padding: '7px 10px',
+                border: combinedMode
+                  ? '1px solid rgba(165, 168, 232, 0.55)'
+                  : '1px dashed rgba(165, 168, 232, 0.28)',
+              }}
+              onClick={() => setCombinedMode(true)}
+              title="Visão Consolidada Multi-Espaço (Combined Board)"
+            >
+              <Layers size={15} />
+              <span
+                className="pm-hide-compact"
+                style={{ flex: 1, textAlign: 'left', fontSize: 12.5 }}
+              >
+                Visão Consolidada
+              </span>
+              <span className="pm-side-pill pm-hide-compact">
+                {spaces.length}
+              </span>
+            </button>
+
+            {combinedMode && (
+              <div
+                className="pm-hide-compact"
+                style={{
+                  marginTop: 6,
+                  padding: '6px 8px',
+                  borderRadius: 8,
+                  background: 'rgba(255, 255, 255, 0.06)',
+                  border: '1px solid rgba(165, 168, 232, 0.24)',
+                }}
+              >
+                <label
+                  htmlFor="pm-combined-group-select"
+                  style={{
+                    display: 'block',
+                    fontSize: 9.5,
+                    fontWeight: 700,
+                    textTransform: 'uppercase',
+                    letterSpacing: 0.5,
+                    color: '#C7CAFF',
+                    marginBottom: 4,
+                  }}
+                >
+                  Grupo Multidisciplinar
+                </label>
+                <select
+                  id="pm-combined-group-select"
+                  aria-label="Filtrar Visão Consolidada por Grupo Multidisciplinar"
+                  value={combinedGroupId}
+                  onChange={(e) => setCombinedMode(true, e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '5px 7px',
+                    borderRadius: 6,
+                    border: '1px solid rgba(255, 255, 255, 0.18)',
+                    background: '#0C1C47',
+                    color: '#FFFFFF',
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    fontFamily: 'inherit',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <option value="">Todos os Espaços</option>
+                  {orgGroups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name} ({g.member_count})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
         </div>
       )}

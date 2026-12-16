@@ -168,14 +168,56 @@ th {
   font-variant-numeric: tabular-nums;
 }
 
-/* ==================== APP SHELL (FEEDZ LAYOUT) ==================== */
+/* ==================== APP SHELL (FEEDZ LAYOUT · NOTEBOOK-FIRST) ==================== */
 .pm-app-shell {
   display: grid;
-  grid-template-columns: 248px 1fr;
-  height: 100vh;
+  grid-template-columns: 224px 1fr;
+  height: 100dvh;
   width: 100vw;
   overflow: hidden;
   background: var(--bg-deep);
+  transition: grid-template-columns 0.16s ease;
+}
+
+.pm-app-shell.pm-sidebar-collapsed {
+  grid-template-columns: 64px 1fr;
+}
+.pm-app-shell.pm-sidebar-collapsed .pm-hide-compact {
+  display: none !important;
+}
+.pm-app-shell.pm-sidebar-collapsed .pm-sidebar {
+  padding: 14px 8px 12px;
+  align-items: center;
+}
+.pm-app-shell.pm-sidebar-collapsed .pm-brand-header {
+  padding: 0 0 12px;
+  margin-bottom: 10px;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+.pm-app-shell.pm-sidebar-collapsed .pm-brand-header::before {
+  content: 'GP';
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: rgba(100, 103, 193, 0.3);
+  border: 1px solid rgba(165, 168, 232, 0.35);
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+}
+.pm-app-shell.pm-sidebar-collapsed .pm-side-nav {
+  width: 100%;
+  align-items: center;
+}
+.pm-app-shell.pm-sidebar-collapsed .pm-side-btn {
+  justify-content: center;
+  padding: 8px !important;
+  width: 44px;
 }
 
 @media (max-width: 960px) {
@@ -331,37 +373,44 @@ th {
   background: #D99B26;
 }
 
-/* ==================== MAIN COLUMN & FEEDZ TOPBAR ==================== */
+/* ==================== MAIN COLUMN & FEEDZ TOPBAR (SINGLE-ROW ANTI-COLISÃO) ==================== */
 .pm-main-col {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
   min-width: 0;
   overflow: hidden;
 }
 
 .pm-topbar {
-  min-height: 60px;
+  height: 50px;
+  min-height: 50px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: nowrap;
-  padding: 8px 18px;
+  padding: 0 16px;
   gap: 10px;
   flex-shrink: 0;
-  z-index: 15;
-  overflow: hidden;
+  flex-wrap: nowrap;
+  z-index: 25;
 }
 
 .pm-topbar-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex: 1 1 180px;
-  min-width: 140px;
-  max-width: 380px;
+  min-width: 0;
+}
+
+.pm-sidebar-toggle-btn {
+  width: 32px !important;
+  height: 32px !important;
+  padding: 0 !important;
+  flex-shrink: 0;
 }
 
 .pm-space-select {
@@ -383,19 +432,20 @@ th {
 
 .pm-search-box {
   position: relative;
-  flex: 1;
-  max-width: 420px;
+  flex: 1 1 160px;
+  min-width: 140px;
+  max-width: 300px;
 }
 .pm-search-box input {
   width: 100%;
-  height: 36px;
+  height: 32px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--bg-deep);
   color: var(--text);
-  padding: 0 30px 0 36px;
+  padding: 0 28px 0 32px;
   font-family: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
   outline: none;
   transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
 }
@@ -406,15 +456,15 @@ th {
 }
 .pm-search-icon {
   position: absolute;
-  left: 12px;
-  top: 10px;
+  left: 11px;
+  top: 9px;
   color: var(--muted);
   pointer-events: none;
 }
 .pm-search-clear {
   position: absolute;
-  right: 9px;
-  top: 8px;
+  right: 8px;
+  top: 6px;
   border: 0;
   background: transparent;
   color: var(--muted);
@@ -428,19 +478,105 @@ th {
   gap: 6px;
   flex-wrap: nowrap;
   flex-shrink: 0;
-  min-width: 0;
 }
 
-@media (max-width: 1440px) {
-  .pm-topbar .pm-hide-compact {
-    display: none !important;
-  }
-  .pm-topbar .pm-btn {
-    padding: 0 10px;
-  }
-  .pm-topbar .pm-btn-icon {
-    padding: 0;
-  }
+.pm-finops-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  font-family: inherit;
+  flex-shrink: 0;
+}
+
+.pm-account-menu-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.pm-account-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 8px 0 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-deep);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.14s, background 0.14s;
+}
+.pm-account-trigger:hover {
+  background: var(--surface);
+  border-color: #6467C1;
+}
+.pm-account-name {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-account-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 236px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(5, 18, 53, 0.16);
+  padding: 6px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pm-account-popover-hd {
+  padding: 8px 9px 9px;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 4px;
+}
+.pm-account-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 7px 9px;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+.pm-account-menu-item:hover {
+  background: var(--bg-deep);
+}
+.pm-account-menu-item.danger {
+  color: #B91C1C;
+}
+.pm-account-menu-item.danger:hover {
+  background: #FEF2F2;
+}
+.pm-account-menu-sep {
+  height: 1px;
+  background: var(--border-subtle);
+  margin: 3px 0;
 }
 
 /* ==================== BUTTONS & INPUTS (CLEAN FEEDZ + PERMANEO) ==================== */
@@ -610,43 +746,72 @@ th {
   box-shadow: 0 1px 2px rgba(5, 18, 53, 0.12);
 }
 
-/* ==================== WORKSPACE HEADER & MODE SWITCHER ==================== */
+/* ==================== WORKSPACE HEADER COMPACTO (1 LINHA EM NOTEBOOK) ==================== */
 .pm-workspace-bar {
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-  padding: 12px 24px;
+  padding: 7px 16px;
+  min-height: 38px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
+  flex-wrap: nowrap;
+  gap: 10px;
   flex-shrink: 0;
 }
 
 .pm-space-headline {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
 }
-.pm-space-headline h1 {
+.pm-space-headline h1,
+.pm-space-title-inline {
   margin: 0;
-  font-size: 16.5px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .pm-space-meta {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pm-scroll-mode-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #EEF0FA;
+  color: #3A4183;
+  border: 1px solid #D8DCF2;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pm-mode-switcher {
   display: inline-flex;
   background: var(--bg-deep);
-  padding: 4px;
-  border-radius: 11px;
+  padding: 3px;
+  border-radius: 10px;
   border: 1px solid var(--border);
-  gap: 3px;
+  gap: 2px;
   overflow-x: auto;
+  flex-shrink: 0;
+}
+
+/* Em notebook/desktop a Sidebar já fornece a navegação principal (ganho de +54px verticais) */
+@media (min-width: 1024px) {
+  .pm-mode-switcher {
+    display: none;
+  }
 }
 
 .pm-mode-tab {
@@ -654,14 +819,14 @@ th {
   background: transparent;
   color: var(--muted);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
-  padding: 6px 14px;
-  border-radius: 8px;
+  padding: 5px 11px;
+  border-radius: 7px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   white-space: nowrap;
   transition: all 0.14s ease;
 }
@@ -677,10 +842,17 @@ th {
 }
 
 .pm-viewport {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
   position: relative;
   background: var(--bg-deep);
+}
+
+.pm-viewport.pm-viewport-kanban-column {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 /* ==================== VIEW 1: RESUMO + SLA + HORAS ==================== */
@@ -875,33 +1047,158 @@ th {
   transition: width 0.3s ease;
 }
 
-/* ==================== VIEW 2: QUADRO KANBAN (HARMONIA TOTAL · ZERO OVERFLOW) ==================== */
+/* ==================== VIEW 2: QUADRO KANBAN (NOTEBOOK-FIRST · MODOS A & B) ==================== */
 .pm-kanban-wrap {
   display: flex;
   flex-direction: column;
+  padding: 10px 16px 12px;
+  gap: 10px;
+}
+
+/* Opção A (Full-Height Jira/Linear): 100% da altura da janela, scroll por coluna + barra horizontal fixa */
+.pm-kanban-wrap.pm-kanban-mode-column {
+  flex: 1 1 auto;
   height: 100%;
-  padding: 16px 24px 24px;
-  gap: 14px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Opção B (Scroll Único do Painel Completo): colunas crescem livres, 1 único scroll da página */
+.pm-kanban-wrap.pm-kanban-mode-page {
+  min-height: 100%;
+  height: auto;
+  padding-bottom: 28px;
 }
 
 .pm-kanban-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
+  flex-wrap: nowrap;
+  gap: 8px;
   flex-shrink: 0;
+}
+
+.pm-kanban-mode-page .pm-kanban-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  background: var(--bg-deep);
+  padding: 6px 0;
+  margin-top: -6px;
+}
+
+.pm-kanban-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pm-kanban-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pm-board-nav-arrows {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.pm-btn-xs {
+  width: 28px !important;
+  height: 28px !important;
+  padding: 0 !important;
 }
 
 .pm-avatar-strip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   background: var(--surface);
-  padding: 4px 10px;
+  padding: 3px 7px;
   border-radius: 999px;
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
+  flex-shrink: 0;
+}
+
+.pm-avatar-more-wrap {
+  position: relative;
+}
+
+.pm-avatar-more-btn {
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-deep);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pm-avatar-more-btn:hover,
+.pm-avatar-more-btn.active {
+  border-color: #6467C1;
+  color: #3A4183;
+  background: #EEF0FA;
+}
+
+.pm-avatar-more-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 240px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(5, 18, 53, 0.16);
+  padding: 8px;
+  z-index: 45;
+}
+
+.pm-avatar-more-list {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pm-avatar-more-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 7px;
+  border-radius: 7px;
+  cursor: pointer;
+  text-align: left;
+}
+.pm-avatar-more-item:hover {
+  background: var(--bg-deep);
+}
+.pm-avatar-more-item.active {
+  background: #EEF0FA;
+  color: #3A4183;
+}
+.pm-avatar-more-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pm-avatar-filter-btn {
@@ -920,76 +1217,118 @@ th {
   box-shadow: 0 0 0 2px rgba(100, 103, 193, 0.25);
 }
 
-.pm-swimlane {
-  margin-bottom: 18px;
+.pm-kanban-lanes-column {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
+
+.pm-kanban-lanes-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pm-swimlane {
+  margin-bottom: 14px;
+}
+.pm-swimlane.pm-swimlane-fill {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-bottom: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .pm-swimlane-hd {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 14px;
+  padding: 7px 12px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
   font-weight: 700;
-  font-size: 13px;
+  font-size: 12.5px;
   cursor: pointer;
 }
 
 .pm-kanban-board {
   display: flex;
-  align-items: flex-start;
-  gap: 14px;
+  gap: 10px;
   overflow-x: auto;
-  padding-bottom: 14px;
+  padding-bottom: 8px;
+}
+
+.pm-kanban-board.pm-kanban-board-column {
   flex: 1 1 auto;
   min-height: 0;
+  align-items: stretch;
+  overflow-y: hidden;
+}
+
+.pm-kanban-board.pm-kanban-board-page {
+  align-items: flex-start;
+  overflow-y: visible;
 }
 
 .pm-kanban-col {
-  flex: 0 0 308px;
-  width: 308px;
-  min-width: 308px;
+  flex: 0 0 268px;
+  width: 268px;
+  min-width: 268px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 12px;
   display: flex;
   flex-direction: column;
-  max-height: calc(100dvh - 208px);
   transition: border-color 0.14s, box-shadow 0.14s;
 }
+
+.pm-kanban-board-column .pm-kanban-col {
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+}
+
+.pm-kanban-board-page .pm-kanban-col {
+  height: auto;
+  max-height: none;
+}
+
 .pm-kanban-col.drag-over-col {
   border-color: #6467C1;
   box-shadow: 0 0 0 2px rgba(100, 103, 193, 0.22);
 }
 
 .pm-kanban-col-hd {
-  padding: 12px 14px;
+  padding: 9px 11px;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   cursor: grab;
   flex-shrink: 0;
 }
 .pm-col-title-group {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
 }
 .pm-col-dot {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   flex-shrink: 0;
 }
 .pm-col-label {
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.35px;
   text-transform: uppercase;
   color: var(--text);
   white-space: nowrap;
@@ -997,9 +1336,9 @@ th {
   text-overflow: ellipsis;
 }
 .pm-col-count {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
-  padding: 1px 8px;
+  padding: 1px 7px;
   border-radius: 999px;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1014,18 +1353,26 @@ th {
 
 .pm-kanban-cards {
   flex: 1 1 auto;
-  min-height: 90px;
-  padding: 10px;
-  overflow-y: auto;
+  min-height: 70px;
+  padding: 8px;
   overflow-x: clip;
-  scrollbar-gutter: stable;
-  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
 }
 
-/* Anatomia em 3 Zonas Harmônicas do Card Kanban (Zero Vazamento e Zero Compressão Vertical) */
+.pm-kanban-board-column .pm-kanban-cards {
+  overflow-y: auto;
+  min-height: 0;
+  scrollbar-gutter: stable;
+}
+
+.pm-kanban-board-page .pm-kanban-cards {
+  overflow-y: visible;
+  max-height: none;
+}
+
+/* Anatomia Compacta Notebook-First do Card Kanban (3-4 cards visíveis por coluna) */
 .pm-kcard {
   flex: 0 0 auto;
   width: 100%;
@@ -1034,13 +1381,13 @@ th {
   overflow: clip;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 13px 14px;
+  border-radius: 10px;
+  padding: 9px 11px;
   cursor: pointer;
   box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.12s ease;
 }
 .pm-kcard > * {
@@ -1058,17 +1405,17 @@ th {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 
 .pm-kcard-code {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--muted);
 }
@@ -1088,9 +1435,9 @@ th {
 }
 
 .pm-kcard-title {
-  font-size: 13.5px;
+  font-size: 12.5px;
   font-weight: 600;
-  line-height: 1.42;
+  line-height: 1.36;
   color: var(--text);
   margin: 0;
   overflow-wrap: break-word;

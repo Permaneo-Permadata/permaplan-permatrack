@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#051235" />
+    <title>Sem conexão · PermaPlan · PermaTrack</title>
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        min-height: 100%;
+        background-color: #051235;
+        color: #f1f5f9;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 100dvh;
+        padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+          max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+        background-image: radial-gradient(
+          circle at 50% 15%,
+          rgba(100, 103, 193, 0.22),
+          transparent 55%
+        );
+      }
+
+      .card {
+        width: 100%;
+        max-width: 400px;
+        background: #0c1a40;
+        border: 1px solid #1e3163;
+        border-radius: 18px;
+        padding: 32px 24px;
+        text-align: center;
+        box-shadow: 0 22px 52px rgba(2, 8, 24, 0.55);
+      }
+
+      .brand-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 64px;
+        height: 64px;
+        border-radius: 16px;
+        background: #051235;
+        border: 1px solid rgba(100, 103, 193, 0.45);
+        margin-bottom: 18px;
+      }
+
+      .eyebrow {
+        display: inline-block;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #a5a8e8;
+        background: rgba(100, 103, 193, 0.16);
+        border: 1px solid rgba(100, 103, 193, 0.35);
+        border-radius: 999px;
+        padding: 4px 10px;
+        margin-bottom: 12px;
+      }
+
+      h1 {
+        margin: 0 0 10px;
+        font-size: 21px;
+        font-weight: 700;
+        line-height: 1.3;
+        color: #fefffa;
+      }
+
+      p {
+        margin: 0 0 24px;
+        font-size: 14px;
+        line-height: 1.55;
+        color: #94a3b8;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        width: 100%;
+        min-height: 46px;
+        padding: 12px 18px;
+        border: 0;
+        border-radius: 12px;
+        background: #6467c1;
+        color: #ffffff;
+        font-size: 15px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background-color 0.15s ease, transform 0.1s ease;
+      }
+
+      .btn:hover {
+        background: #585caf;
+      }
+
+      .btn:active {
+        transform: scale(0.985);
+      }
+
+      .footer {
+        margin-top: 20px;
+        font-size: 12px;
+        color: #64748b;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card" role="main">
+      <div class="brand-badge" aria-hidden="true">
+        <svg width="40" height="40" viewBox="0 0 50 50" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path
+            d="M42.9989 17.0292C42.9989 21.7829 38.9339 25.1014 33.1123 25.1014L18.8793 25.1172C15.7066 25.1172 11.5764 27.5756 11.5764 32.139C11.5764 37.531 15.7066 39.0851 18.8793 39.0851H21.7717C22.327 39.0851 22.7774 38.634 22.7774 38.0778V28.8163C22.7774 28.6312 22.9276 28.5135 23.1123 28.5145L27.0262 28.5061C27.2089 28.5061 27.357 28.6565 27.357 28.8394V39.5446C27.357 39.8916 27.0756 40.1734 26.7291 40.1734H16.8866C10.9727 40.1734 7 36.9464 7 32.139C7 27.3316 11.0703 24.072 16.8866 24.072L31.1197 24.0562C34.2924 24.0562 38.4226 21.5926 38.4226 17.0292C38.4226 11.6372 34.2924 10.0831 31.1197 10.0831H28.3974C27.8409 10.0831 27.3916 10.5384 27.3916 11.0904V20.3582C27.3916 20.5411 27.2446 20.6904 27.0619 20.6904C26.2 20.6904 23.9564 20.6904 23.1081 20.6904C22.9255 20.6904 22.7785 20.5422 22.7785 20.3592V9.62884C22.7785 9.28185 23.0598 9.00005 23.5764 9.00005H33.2835C39.0273 9.00005 43 12.2271 43 17.0292H42.9989Z"
+            fill="#FEFFFA"
+          />
+          <path
+            d="M27.3548 32.7951C27.3548 32.7951 27.5501 37.9937 29.0756 40.1734C29.4787 40.1734 26.2136 40.1734 26.2136 40.1734V34.0821L27.3548 32.7962V32.7951Z"
+            fill="#FEFFFA"
+          />
+          <path
+            d="M22.9244 16.3783C22.9244 16.3783 22.7281 11.1797 21.2037 9.00001C20.8005 9.00001 24.0656 9.00001 24.0656 9.00001V15.0912L22.9244 16.3772V16.3783Z"
+            fill="#FEFFFA"
+          />
+        </svg>
+      </div>
+      <div>
+        <span class="eyebrow">Modo Offline</span>
+      </div>
+      <h1>Sem conexão com a internet</h1>
+      <p>
+        Não foi possível alcançar o PermaPlan · PermaTrack. Verifique sua rede Wi-Fi ou dados móveis
+        e tente novamente.
+      </p>
+      <button type="button" class="btn" onclick="location.reload()">
+        Tentar novamente
+      </button>
+      <div class="footer">Grupo Permaneo · PermaPlan &amp; PermaTrack</div>
+    </main>
+    <script>
+      window.addEventListener('online', function () {
+        location.reload();
+      });
+    </script>
+  </body>
+</html>

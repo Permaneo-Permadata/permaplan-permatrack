@@ -182,6 +182,7 @@ type ProgressBreakdown struct {
 type WorkItem struct {
 	ID                  string            `json:"id"`
 	SpaceKey            string            `json:"space_key"`
+	SpaceName           string            `json:"space_name,omitempty"`
 	Code                string            `json:"code"`
 	ParentID            *string           `json:"parent_id"`
 	ParentCode          string            `json:"parent_code"`
@@ -211,9 +212,101 @@ type WorkItem struct {
 	BlockedReason       string            `json:"blocked_reason"`
 	CustomValues        map[string]any    `json:"custom_values"`
 	Dependencies        []string          `json:"dependencies"`
+	Touches             []string          `json:"touches,omitempty"`
+	Conflicts           []ConflictAlert   `json:"conflicts,omitempty"`
 	ProgressBreakdown   ProgressBreakdown `json:"progress_breakdown"`
 	Children            []*WorkItem       `json:"children"`
 	StatusChangedAt     string            `json:"-"`
+}
+
+type ConflictAlert struct {
+	Kind        string `json:"kind"`
+	Severity    string `json:"severity"`
+	RelatedCode string `json:"related_code,omitempty"`
+	Resource    string `json:"resource,omitempty"`
+	Message     string `json:"message"`
+}
+
+type ConflictsSummary struct {
+	TotalAlerts        int `json:"total_alerts"`
+	ResourceCollisions int `json:"resource_collisions"`
+	AssigneeOverloads  int `json:"assignee_overloads"`
+}
+
+type ProposedAction struct {
+	ID             string  `json:"id"`
+	ActionType     string  `json:"action_type"`
+	SpaceKey       string  `json:"space_key"`
+	Title          string  `json:"title,omitempty"`
+	Description    string  `json:"description,omitempty"`
+	ItemType       string  `json:"item_type,omitempty"`
+	Priority       string  `json:"priority,omitempty"`
+	Status         string  `json:"status,omitempty"`
+	Area           string  `json:"area,omitempty"`
+	AssigneeID     string  `json:"assignee_id,omitempty"`
+	AssigneeName   string  `json:"assignee_name,omitempty"`
+	ParentRef      string  `json:"parent_ref,omitempty"`
+	ItemCode       string  `json:"item_code,omitempty"`
+	DueDate        string  `json:"due_date,omitempty"`
+	EstimatedHours float64 `json:"estimated_hours,omitempty"`
+	Reason         string  `json:"reason,omitempty"`
+}
+
+type SuggestedSubtask struct {
+	Title          string  `json:"title"`
+	ItemType       string  `json:"item_type"`
+	Priority       string  `json:"priority"`
+	EstimatedHours float64 `json:"estimated_hours"`
+	Area           string  `json:"area,omitempty"`
+}
+
+type FinOpsEntry struct {
+	Timestamp string  `json:"timestamp,omitempty"`
+	Route     string  `json:"route,omitempty"`
+	Model     string  `json:"model,omitempty"`
+	CostUSD   float64 `json:"cost_usd"`
+	TokensIn  int     `json:"tokens_in,omitempty"`
+	TokensOut int     `json:"tokens_out,omitempty"`
+	SpaceKey  string  `json:"space_key,omitempty"`
+}
+
+type FinOpsStatus struct {
+	Spend24hUSD        float64       `json:"spend_24h_usd"`
+	MaxCostUSD24h      float64       `json:"max_cost_usd_24h"`
+	RemainingUSD       float64       `json:"remaining_usd"`
+	BudgetExceeded     bool          `json:"budget_exceeded"`
+	Calls24h           int           `json:"calls_24h"`
+	RecentEntries      []FinOpsEntry `json:"recent_entries,omitempty"`
+	OIDCJWKSEnabled    bool          `json:"oidc_jwks_enabled"`
+	OriginGuardEnabled bool          `json:"origin_guard_enabled"`
+	SandboxMode        bool          `json:"sandbox_mode"`
+}
+
+type CardPlanResponse struct {
+	RefinedDescription  string             `json:"refined_description"`
+	AcceptanceCriteria  []string           `json:"acceptance_criteria"`
+	ClarifyingQuestions []string           `json:"clarifying_questions"`
+	SuggestedSubtasks   []SuggestedSubtask `json:"suggested_subtasks"`
+	SuggestedTouches    []string           `json:"suggested_touches"`
+	Model               string             `json:"model"`
+	EngineMode          string             `json:"engine_mode"`
+	LatencyMs           int64              `json:"latency_ms"`
+	Spend24h            *FinOpsStatus      `json:"spend_24h,omitempty"`
+}
+
+type AgentRunWebhookRequest struct {
+	ItemID       string   `json:"item_id"`
+	ItemCode     string   `json:"item_code"`
+	EventType    string   `json:"event_type"`
+	AgentName    string   `json:"agent_name"`
+	Branch       string   `json:"branch"`
+	PRURL        string   `json:"pr_url"`
+	Commits      []string `json:"commits"`
+	TokensIn     int      `json:"tokens_in"`
+	TokensOut    int      `json:"tokens_out"`
+	CostUSD      float64  `json:"cost_usd"`
+	DurationMins int      `json:"duration_mins"`
+	Summary      string   `json:"summary"`
 }
 
 type Comment struct {

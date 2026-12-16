@@ -449,7 +449,7 @@ export const OverviewView: React.FC = () => {
                   <div
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: 'repeat(3, 1fr)',
+                      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
                       gap: 10,
                       marginBottom: 14,
                     }}
@@ -516,6 +516,8 @@ export const OverviewView: React.FC = () => {
                     style={{
                       display: 'flex',
                       justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: 8,
                       fontSize: 12.5,
                       color: 'var(--muted)',
                       paddingTop: 10,
@@ -558,11 +560,20 @@ export const OverviewView: React.FC = () => {
                     attentionItems.map((it) => {
                       const slaMeta = getSlaBadge(it.sla_status);
                       return (
-                        <div
+                        <button
                           key={it.id}
-                          onClick={() => openTicketDrawer(it.id)}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openTicketDrawer(it.id);
+                          }}
                           style={{
+                            width: '100%',
+                            textAlign: 'left',
+                            fontFamily: 'inherit',
+                            color: 'inherit',
                             flexShrink: 0,
+                            minHeight: 44,
                             padding: '9px 12px',
                             borderRadius: 9,
                             background: 'var(--surface-2)',
@@ -607,7 +618,7 @@ export const OverviewView: React.FC = () => {
                           >
                             {it.status === 'BLOCKED' ? 'BLOCKED' : slaMeta.label}
                           </span>
-                        </div>
+                        </button>
                       );
                     })
                   )}

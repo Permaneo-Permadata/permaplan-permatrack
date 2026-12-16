@@ -5,28 +5,38 @@ import {
 } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { combine } from '@atlaskit/pragmatic-drag-and-drop/combine';
 import {
+  AlertTriangle,
   Bold,
+  Bot,
+  CheckCircle2,
   CheckSquare,
   Code,
   Flag,
+  GitMerge,
+  GitPullRequest,
   GripVertical,
   Heading2,
+  HelpCircle,
   History,
   Italic,
   MessageSquare,
   Plus,
   Quote,
   Send,
+  Sparkles,
   Trash2,
   X,
+  XCircle,
 } from 'lucide-react';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
 import {
   FALLBACK_COMMENTS,
   FALLBACK_LEDGER,
 } from '../api/fallbackData';
 import { useAppStore } from '../store/useAppStore';
 import type {
+  AgentRunEventType,
+  CardPlanResponse,
   Comment,
   CustomFieldDef,
   ItemType,
@@ -203,6 +213,11 @@ export const TicketDrawer: React.FC = () => {
   const setPrioritiesModalOpen = useAppStore((s) => s.setPrioritiesModalOpen);
   const reorderNoCodeFields = useAppStore((s) => s.reorderNoCodeFields);
   const deleteCustomField = useAppStore((s) => s.deleteCustomField);
+  const refreshWorkspaceSilently = useAppStore(
+    (s) => s.refreshWorkspaceSilently
+  );
+  const setFinOpsStatus = useAppStore((s) => s.setFinOpsStatus);
+  const loadFinOpsStatus = useAppStore((s) => s.loadFinOpsStatus);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const effectiveRole = resolveEffectiveSpaceRole(
@@ -235,7 +250,24 @@ export const TicketDrawer: React.FC = () => {
   const [commentBody, setCommentBody] = useState('');
   const [newSubTitle, setNewSubTitle] = useState('');
 
+  // F2: Planner IA state
+  const [plannerLoading, setPlannerLoading] = useState(false);
+  const [plannerApplying, setPlannerApplying] = useState(false);
+  const [planResult, setPlanResult] = useState<CardPlanResponse | null>(null);
+  const [selectedPlanSubs, setSelectedPlanSubs] = useState<
+    Record<number, boolean>
+  >({});
+
+  // F5: Agent Run / PR Simulator state
+  const [simulatingEvent, setSimulatingEvent] =
+    useState<AgentRunEventType | null>(null);
+
   const descRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    setPlanResult(null);
+    setSelectedPlanSubs({});
+  }, [activeTicketId]);
 
   useEffect(() => {
     if (!activeTicketId) {
@@ -389,6 +421,173 @@ export const TicketDrawer: React.FC = () => {
     reorderNoCodeFields(ids);
   };
 
+  // F2: Planner IA — gerar especificação, DoD e subtarefas
+  const handleRunCardPlanner = async () => {
+    if (plannerLoading) return;
+    setPlannerLoading(true);
+    try {
+      const res = await api.planWorkItem(item.id);
+      setPlanResult(res);
+      const initSel: Record<number, boolean> = {};
+      (res.suggested_subtasks || []).forEach((_, idx) => {
+        initSel[idx] = true;
+      });
+      setSelectedPlanSubs(initSel);
+      if (res.spend_24h) {
+        setFinOpsStatus(res.spend_24h);
+      } else {
+        void loadFinOpsStatus();
+      }
+      pushToast(
+        `Planner IA estruturou ${item.code} (${(res.suggested_subtasks || []).length} subtarefas sugeridas).`,
+        'success'
+      );
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? `HTTP ${err.status}: ${err.message}`
+          : 'Erro ao executar Planner IA no ticket.';
+      pushToast(msg, 'error');
+    } finally {
+      setPlannerLoading(false);
+    }
+  };
+
+  const handleApplyCardPlan = async () => {
+    if (!planResult || plannerApplying) return;
+    const chosenSubtasks = (planResult.suggested_subtasks || []).filter(
+      (_, idx) => selectedPlanSubs[idx] ?? true
+    );
+    setPlannerApplying(true);
+    try {
+      const res = await api.applyWorkItemPlan(item.id, {
+        refined_description: planResult.refined_description,
+        acceptance_criteria: planResult.acceptance_criteria || [],
+        suggested_touches: planResult.suggested_touches || [],
+        subtasks: chosenSubtasks,
+      });
+      if (res.item) {
+        setDetailItem(res.item);
+        setDescDraft(res.item.description || '');
+      }
+      const refreshed = await api.getItemDetail(item.id);
+      setDetailItem(refreshed.item);
+      setDescDraft(refreshed.item.description || '');
+      setComments(refreshed.comments);
+      setLedger(refreshed.ledger);
+      setSubtasks(refreshed.subtasks);
+      await refreshWorkspaceSilently();
+      setPlanResult(null);
+      pushToast(
+        `Escopo & DoD aplicados em ${item.code} (+${(res.created_subtasks || []).length} subtarefas criadas)!`,
+        'success'
+      );
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? `HTTP ${err.status}: ${err.message}`
+          : 'Erro ao aplicar plano estruturado.';
+      pushToast(msg, 'error');
+    } finally {
+      setPlannerApplying(false);
+    }
+  };
+
+  // F5: Simulador Webhook GitHub PR / Agent Run
+  const handleSimulateAgentRun = async (eventType: AgentRunEventType) => {
+    if (simulatingEvent) return;
+    setSimulatingEvent(eventType);
+    const slug = (item.code || item.id).toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+    const presets: Record<
+      AgentRunEventType,
+      {
+        summary: string;
+        duration_mins: number;
+        commits: string[];
+        tokens_in: number;
+        tokens_out: number;
+        cost_usd: number;
+      }
+    > = {
+      pr_opened: {
+        summary: `PR aberta para ${item.code} aguardando revisão técnica e homologação.`,
+        duration_mins: 60,
+        commits: [
+          `feat(${slug}): implement core changes`,
+          `test(${slug}): add automated checks`,
+        ],
+        tokens_in: 14200,
+        tokens_out: 2800,
+        cost_usd: 0.028,
+      },
+      pr_merged: {
+        summary: `PR mergeada em main com CI verde para ${item.code}; horas lançadas no PermaTrack.`,
+        duration_mins: 90,
+        commits: [
+          `feat(${slug}): finalize delivery`,
+          `test(${slug}): 100% deterministic assertions green`,
+        ],
+        tokens_in: 18400,
+        tokens_out: 3400,
+        cost_usd: 0.042,
+      },
+      agent_completed: {
+        summary: `Agente concluiu entrega de ${item.code} com sucesso.`,
+        duration_mins: 75,
+        commits: [`feat(${slug}): agent run completed`],
+        tokens_in: 12000,
+        tokens_out: 2100,
+        cost_usd: 0.022,
+      },
+      agent_failed: {
+        summary: `Agente bloqueado em ${item.code}: falha na validação determinística N0 (requer revisão humana).`,
+        duration_mins: 30,
+        commits: [`chore(${slug}): partial diagnostics logged`],
+        tokens_in: 9500,
+        tokens_out: 1400,
+        cost_usd: 0.015,
+      },
+    };
+    const cfg = presets[eventType];
+    try {
+      const res = await api.triggerAgentRunWebhook({
+        item_id: item.id,
+        item_code: item.code,
+        event_type: eventType,
+        agent_name: 'permaplan-dev-automation',
+        branch: `harn/${slug}`,
+        pr_url: `https://github.com/Permaneo-Permadata/permaplan-permatrack/pull/${Math.floor(40 + (item.code.length * 7) % 50)}`,
+        commits: cfg.commits,
+        tokens_in: cfg.tokens_in,
+        tokens_out: cfg.tokens_out,
+        cost_usd: cfg.cost_usd,
+        duration_mins: cfg.duration_mins,
+        summary: cfg.summary,
+      });
+      const refreshed = await api.getItemDetail(item.id);
+      setDetailItem(refreshed.item);
+      setComments(refreshed.comments);
+      setLedger(refreshed.ledger);
+      setSubtasks(refreshed.subtasks);
+      await refreshWorkspaceSilently();
+      const wlNote = res.worklog
+        ? ` · PermaTrack: ${res.worklog.allocated_hours}h em rascunho`
+        : '';
+      pushToast(
+        `Webhook ${eventType} aplicado em ${item.code} → ${refreshed.item.status}${wlNote}`,
+        eventType === 'agent_failed' ? 'warning' : 'success'
+      );
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? `HTTP ${err.status}: ${err.message}`
+          : 'Falha ao simular webhook Agent Run.';
+      pushToast(msg, 'error');
+    } finally {
+      setSimulatingEvent(null);
+    }
+  };
+
   const candidateParents = flatItems.filter(
     (x) => x.id !== item.id && x.level < 2
   );
@@ -442,7 +641,21 @@ export const TicketDrawer: React.FC = () => {
             </strong>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="pm-btn pm-btn-sm pm-btn-indigo"
+              onClick={handleRunCardPlanner}
+              disabled={plannerLoading}
+              title="Gerar especificação refinada, checklist Definition of Done e subtarefas com IA (F2)"
+            >
+              <Sparkles size={13} />
+              <span>
+                {plannerLoading
+                  ? 'Estruturando...'
+                  : 'Estruturar com IA (Planner)'}
+              </span>
+            </button>
             {canCustomizeSpace && (
               <button
                 type="button"
@@ -489,6 +702,346 @@ export const TicketDrawer: React.FC = () => {
                 if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
               }}
             />
+
+            {/* Alertas N0 de Conflito / Sobrecarga (F4) */}
+            {item.conflicts && item.conflicts.length > 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                  marginBottom: 14,
+                }}
+              >
+                {item.conflicts.map((cf, idx) => {
+                  const isCrit = cf.severity === 'critical';
+                  return (
+                    <div
+                      key={`${cf.kind}-${idx}`}
+                      style={{
+                        padding: '8px 12px',
+                        borderRadius: 8,
+                        background: isCrit ? '#FEE2E2' : '#FEF3C7',
+                        border: `1px solid ${isCrit ? '#FECACA' : '#FDE68A'}`,
+                        color: isCrit ? '#991B1B' : '#92400E',
+                        fontSize: 12,
+                        fontWeight: 700,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 7,
+                      }}
+                    >
+                      <AlertTriangle size={14} style={{ flexShrink: 0 }} />
+                      <span>{cf.message}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Painel Planner IA + Definition of Done (F2) */}
+            {planResult && (
+              <div
+                className="pm-card"
+                style={{
+                  marginBottom: 20,
+                  border: '1.5px solid #6467C1',
+                  background: '#FAFBFD',
+                  overflow: 'hidden',
+                }}
+              >
+                <div
+                  style={{
+                    padding: '10px 14px',
+                    background: '#EEF0FA',
+                    borderBottom: '1px solid #D8DCF2',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <Sparkles size={15} color="#3A4183" />
+                    <strong style={{ fontSize: 13, color: '#051235' }}>
+                      Planner IA · Especificação &amp; Definition of Done
+                    </strong>
+                    {planResult.model && (
+                      <span
+                        style={{
+                          fontSize: 10,
+                          fontWeight: 700,
+                          padding: '1px 7px',
+                          borderRadius: 999,
+                          background: '#FFFFFF',
+                          color: '#3A4183',
+                          border: '1px solid #D8DCF2',
+                        }}
+                      >
+                        {planResult.model} · {planResult.latency_ms ?? 0} ms
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="pm-btn pm-btn-sm"
+                    onClick={() => setPlanResult(null)}
+                  >
+                    Descartar
+                  </button>
+                </div>
+
+                <div
+                  style={{
+                    padding: '14px 16px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 14,
+                  }}
+                >
+                  {/* Especificação Refinada */}
+                  <div>
+                    <div
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 800,
+                        textTransform: 'uppercase',
+                        letterSpacing: 0.5,
+                        color: '#3A4183',
+                        marginBottom: 6,
+                      }}
+                    >
+                      Especificação Refinada
+                    </div>
+                    <div
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: 8,
+                        background: '#FFFFFF',
+                        border: '1px solid var(--border)',
+                      }}
+                    >
+                      <MarkdownView
+                        content={planResult.refined_description}
+                        onClickTicketCode={(code) => openTicketDrawer(code)}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Checklist Definition of Done */}
+                  {planResult.acceptance_criteria &&
+                    planResult.acceptance_criteria.length > 0 && (
+                      <div>
+                        <div
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 800,
+                            textTransform: 'uppercase',
+                            letterSpacing: 0.5,
+                            color: '#15803D',
+                            marginBottom: 6,
+                          }}
+                        >
+                          Checklist Definition of Done (
+                          {planResult.acceptance_criteria.length})
+                        </div>
+                        <ul
+                          style={{
+                            margin: 0,
+                            padding: '8px 12px 8px 26px',
+                            borderRadius: 8,
+                            background: '#FFFFFF',
+                            border: '1px solid var(--border)',
+                            fontSize: 12.5,
+                          }}
+                        >
+                          {planResult.acceptance_criteria.map((ac, i) => (
+                            <li key={i} style={{ marginBottom: 4 }}>
+                              {ac}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                  {/* Recursos Tocados (Touches para Detector F4) */}
+                  {planResult.suggested_touches &&
+                    planResult.suggested_touches.length > 0 && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: 6,
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 700,
+                            color: 'var(--muted)',
+                          }}
+                        >
+                          Recursos tocados (N0):
+                        </span>
+                        {planResult.suggested_touches.map((tc) => (
+                          <code key={tc} className="pm-inline-code">
+                            {tc}
+                          </code>
+                        ))}
+                      </div>
+                    )}
+
+                  {/* Perguntas de Esclarecimento */}
+                  {planResult.clarifying_questions &&
+                    planResult.clarifying_questions.length > 0 && (
+                      <div
+                        style={{
+                          padding: '8px 12px',
+                          borderRadius: 8,
+                          background: '#FEF3C7',
+                          border: '1px solid #FDE68A',
+                          color: '#92400E',
+                          fontSize: 12,
+                        }}
+                      >
+                        <div
+                          style={{
+                            fontWeight: 700,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            marginBottom: 4,
+                          }}
+                        >
+                          <HelpCircle size={13} />
+                          <span>Perguntas de Esclarecimento</span>
+                        </div>
+                        <ul style={{ margin: 0, paddingLeft: 18 }}>
+                          {planResult.clarifying_questions.map((cq, i) => (
+                            <li key={i}>{cq}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                  {/* Subtarefas Sugeridas com Checkboxes */}
+                  {planResult.suggested_subtasks &&
+                    planResult.suggested_subtasks.length > 0 && (
+                      <div>
+                        <div
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 800,
+                            textTransform: 'uppercase',
+                            letterSpacing: 0.5,
+                            color: '#051235',
+                            marginBottom: 6,
+                          }}
+                        >
+                          Subtarefas Sugeridas (selecione quais criar)
+                        </div>
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 6,
+                          }}
+                        >
+                          {planResult.suggested_subtasks.map((st, idx) => {
+                            const isChecked = selectedPlanSubs[idx] ?? true;
+                            return (
+                              <label
+                                key={`${st.title}-${idx}`}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 10,
+                                  padding: '8px 10px',
+                                  borderRadius: 8,
+                                  background: '#FFFFFF',
+                                  border: isChecked
+                                    ? '1px solid #6467C1'
+                                    : '1px solid var(--border)',
+                                  cursor: 'pointer',
+                                  fontSize: 12.5,
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 8,
+                                    minWidth: 0,
+                                  }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={() =>
+                                      setSelectedPlanSubs((prev) => ({
+                                        ...prev,
+                                        [idx]: !(prev[idx] ?? true),
+                                      }))
+                                    }
+                                  />
+                                  <span style={{ fontWeight: 600 }}>
+                                    {st.title}
+                                  </span>
+                                </span>
+                                <span
+                                  className="tabular-nums"
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 6,
+                                    fontSize: 11,
+                                    color: 'var(--muted)',
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  {st.area && <span>{st.area}</span>}
+                                  {typeof st.estimated_hours === 'number' && (
+                                    <strong>{st.estimated_hours}h</strong>
+                                  )}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'flex-end',
+                      gap: 8,
+                      paddingTop: 4,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="pm-btn pm-btn-primary"
+                      disabled={plannerApplying}
+                      onClick={handleApplyCardPlan}
+                    >
+                      <CheckCircle2 size={14} />
+                      <span>
+                        {plannerApplying
+                          ? 'Aplicando...'
+                          : `Aplicar Escopo & Criar Subtarefas (${
+                              (planResult.suggested_subtasks || []).filter(
+                                (_, idx) => selectedPlanSubs[idx] ?? true
+                              ).length
+                            })`}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Editor Markdown / Rich-Text Fluido */}
             <div
@@ -737,6 +1290,127 @@ export const TicketDrawer: React.FC = () => {
                 </div>
               </div>
             )}
+
+            {/* Bloco Colapsável F5: Automação Dev / Webhook PR & Agent Run */}
+            <details
+              className="pm-card"
+              style={{ marginBottom: 20, overflow: 'hidden' }}
+            >
+              <summary
+                style={{
+                  padding: '11px 14px',
+                  background: '#F0F3F9',
+                  color: '#051235',
+                  fontWeight: 700,
+                  fontSize: 12.5,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  listStyle: 'none',
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                  <Bot size={15} color="#6467C1" />
+                  <span>Automação Dev / Webhook PR &amp; Agent Run</span>
+                </span>
+                <span
+                  style={{
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    padding: '2px 8px',
+                    borderRadius: 999,
+                    background: '#EEF0FA',
+                    color: '#3A4183',
+                    border: '1px solid #D8DCF2',
+                  }}
+                >
+                  Webhook Ao Vivo
+                </span>
+              </summary>
+
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderTop: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                  Dispare eventos reais para{' '}
+                  <code className="pm-inline-code">POST /api/webhooks/agent-run</code>{' '}
+                  atualizando status, registrando telemetria no Ledger e gerando
+                  rascunho de horas no <strong>PermaTrack</strong>.
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="pm-btn pm-btn-sm"
+                    style={{
+                      background: '#FFEDD5',
+                      color: '#9A3412',
+                      borderColor: '#FED7AA',
+                    }}
+                    disabled={simulatingEvent !== null}
+                    onClick={() => handleSimulateAgentRun('pr_opened')}
+                  >
+                    <GitPullRequest size={13} />
+                    <span>
+                      {simulatingEvent === 'pr_opened'
+                        ? 'Simulando...'
+                        : 'Simular PR Aberta'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="pm-btn pm-btn-sm"
+                    style={{
+                      background: '#DCFCE7',
+                      color: '#15803D',
+                      borderColor: '#BBF7D0',
+                    }}
+                    disabled={simulatingEvent !== null}
+                    onClick={() => handleSimulateAgentRun('pr_merged')}
+                  >
+                    <GitMerge size={13} />
+                    <span>
+                      {simulatingEvent === 'pr_merged'
+                        ? 'Simulando...'
+                        : 'Simular PR Mergeada + PermaTrack'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="pm-btn pm-btn-sm"
+                    style={{
+                      background: '#FEE2E2',
+                      color: '#991B1B',
+                      borderColor: '#FECACA',
+                    }}
+                    disabled={simulatingEvent !== null}
+                    onClick={() => handleSimulateAgentRun('agent_failed')}
+                  >
+                    <XCircle size={13} />
+                    <span>
+                      {simulatingEvent === 'agent_failed'
+                        ? 'Simulando...'
+                        : 'Simular Falha de Agente'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </details>
 
             {/* Abas Comentários & Histórico (Ledger) */}
             <div>

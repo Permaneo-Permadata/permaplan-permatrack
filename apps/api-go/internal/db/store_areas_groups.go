@@ -417,6 +417,10 @@ func (s *Store) ListOrgGroups(ctx context.Context) ([]models.OrgGroup, error) {
 	return groups, mRows.Err()
 }
 
+func (s *Store) GetOrgGroupByID(ctx context.Context, groupID string) (*models.OrgGroup, error) {
+	return s.getOrgGroupByID(ctx, strings.TrimSpace(groupID))
+}
+
 func (s *Store) getOrgGroupByID(ctx context.Context, groupID string) (*models.OrgGroup, error) {
 	all, err := s.ListOrgGroups(ctx)
 	if err != nil {

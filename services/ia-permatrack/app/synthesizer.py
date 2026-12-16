@@ -33,14 +33,22 @@ from .guardrails import (
     validate_faithfulness,
     validate_hours_fidelity,
 )
+from .finops import estimate_cost_usd, is_budget_exceeded, record_spend
 from .telemetry import estimate_tokens
 
 logger = logging.getLogger("ia_permatrack.synthesizer")
 
-EngineMode = Literal["vertex-gemini-2.5-flash", "deterministic-n0-fallback"]
+EngineMode = Literal[
+    "vertex-gemini-2.5-flash",
+    "deterministic-n0-fallback",
+    "vertex",
+    "fallback_n0",
+]
 
 CONTRACT_ENGINE_VERTEX: EngineMode = "vertex-gemini-2.5-flash"
 CONTRACT_ENGINE_FALLBACK: EngineMode = "deterministic-n0-fallback"
+CONTRACT_ENGINE_BUDGET_CAP: EngineMode = "fallback_n0"
+MODEL_BUDGET_CAP = "n0-budget-cap"
 
 # Roteamento Dual-Plane Real (G01/G07)
 MODEL_FLASH = "gemini-3.8-flash"
@@ -738,7 +746,8 @@ class CognitiveSynthesizer:
 
         runtime = resolve_llm_runtime()
         route = select_dual_plane_route("justify-worklog", runtime=runtime)
-        use_llm = runtime.enabled or (self._llm_worklog_fn is not None)
+        budget_capped = is_budget_exceeded()
+        use_llm = (not budget_capped) and (runtime.enabled or (self._llm_worklog_fn is not None))
 
         det_justification, det_sla_note = synthesize_worklog_deterministic(
             space_key=space_key,
@@ -757,9 +766,11 @@ class CognitiveSynthesizer:
             ledger_notes=clean_ledger,
         )
 
-        engine_mode: EngineMode = CONTRACT_ENGINE_FALLBACK
-        sdk_model_used = CONTRACT_ENGINE_FALLBACK
-        reported_model = CONTRACT_ENGINE_FALLBACK
+        engine_mode: EngineMode = (
+            CONTRACT_ENGINE_BUDGET_CAP if budget_capped else CONTRACT_ENGINE_FALLBACK
+        )
+        sdk_model_used = MODEL_BUDGET_CAP if budget_capped else CONTRACT_ENGINE_FALLBACK
+        reported_model = MODEL_BUDGET_CAP if budget_capped else CONTRACT_ENGINE_FALLBACK
         raw_justification = det_justification
         raw_sla_note = det_sla_note
         in_tokens = 0
@@ -875,6 +886,14 @@ class CognitiveSynthesizer:
         if out_tokens == 0:
             out_tokens = estimate_tokens(final_text)
 
+        wl_cost = estimate_cost_usd(
+            sdk_model_used,
+            in_tokens,
+            out_tokens,
+            is_vertex=(engine_mode == CONTRACT_ENGINE_VERTEX),
+        )
+        record_spend("/v1/justify-worklog", reported_model, in_tokens, out_tokens, wl_cost)
+
         latency_ms = max(1, int((time.perf_counter() - started) * 1000))
 
         return WorklogSynthesisOutcome(
@@ -943,7 +962,8 @@ class CognitiveSynthesizer:
             items_count=len(normalized_items),
             runtime=runtime,
         )
-        use_llm = runtime.enabled or (self._llm_copilot_fn is not None)
+        budget_capped = is_budget_exceeded()
+        use_llm = (not budget_capped) and (runtime.enabled or (self._llm_copilot_fn is not None))
 
         det_markdown = synthesize_copilot_deterministic(
             space_key=space_key,
@@ -951,9 +971,11 @@ class CognitiveSynthesizer:
             normalized_items=normalized_items,
         )
 
-        engine_mode: EngineMode = CONTRACT_ENGINE_FALLBACK
-        sdk_model_used = CONTRACT_ENGINE_FALLBACK
-        reported_model = CONTRACT_ENGINE_FALLBACK
+        engine_mode: EngineMode = (
+            CONTRACT_ENGINE_BUDGET_CAP if budget_capped else CONTRACT_ENGINE_FALLBACK
+        )
+        sdk_model_used = MODEL_BUDGET_CAP if budget_capped else CONTRACT_ENGINE_FALLBACK
+        reported_model = MODEL_BUDGET_CAP if budget_capped else CONTRACT_ENGINE_FALLBACK
         raw_markdown = det_markdown
         in_tokens = 0
         out_tokens = 0
@@ -1024,6 +1046,14 @@ class CognitiveSynthesizer:
         if out_tokens == 0:
             out_tokens = estimate_tokens(final_markdown)
 
+        cp_cost = estimate_cost_usd(
+            sdk_model_used,
+            in_tokens,
+            out_tokens,
+            is_vertex=(engine_mode == CONTRACT_ENGINE_VERTEX),
+        )
+        record_spend("/v1/copilot-ask", reported_model, in_tokens, out_tokens, cp_cost)
+
         latency_ms = max(1, int((time.perf_counter() - started) * 1000))
 
         return CopilotSynthesisOutcome(
@@ -1089,11 +1119,14 @@ class CognitiveSynthesizer:
 
         runtime = resolve_llm_runtime()
         route = select_dual_plane_route("breakdown-epic", runtime=runtime)
-        use_llm = runtime.enabled or (self._llm_breakdown_fn is not None)
+        budget_capped = is_budget_exceeded()
+        use_llm = (not budget_capped) and (runtime.enabled or (self._llm_breakdown_fn is not None))
 
-        engine_mode: EngineMode = CONTRACT_ENGINE_FALLBACK
-        sdk_model_used = CONTRACT_ENGINE_FALLBACK
-        reported_model = CONTRACT_ENGINE_FALLBACK
+        engine_mode: EngineMode = (
+            CONTRACT_ENGINE_BUDGET_CAP if budget_capped else CONTRACT_ENGINE_FALLBACK
+        )
+        sdk_model_used = MODEL_BUDGET_CAP if budget_capped else CONTRACT_ENGINE_FALLBACK
+        reported_model = MODEL_BUDGET_CAP if budget_capped else CONTRACT_ENGINE_FALLBACK
         tasks_out = det_tasks
         out_title = clean_title.sanitized_text
         in_tokens = 0
@@ -1188,6 +1221,15 @@ class CognitiveSynthesizer:
             out_tokens = estimate_tokens(
                 " ".join(f"{t.title} {' '.join(t.acceptance_criteria)}" for t in tasks_out)
             )
+
+        bd_cost = estimate_cost_usd(
+            sdk_model_used,
+            in_tokens,
+            out_tokens,
+            is_vertex=(engine_mode == CONTRACT_ENGINE_VERTEX),
+        )
+        record_spend("/v1/plan/breakdown-epic", reported_model, in_tokens, out_tokens, bd_cost)
+
         latency_ms = max(1, int((time.perf_counter() - started) * 1000))
 
         return BreakdownEpicOutcome(

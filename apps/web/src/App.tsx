@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { apiUrl } from './api/client';
 import {
   BarChart3,
@@ -23,13 +23,15 @@ import {
 } from './components/ActionModals';
 import { AdminPanelView } from './components/AdminPanelView';
 import { AdminUsersModal } from './components/AdminUsersModal';
-import { AiEpicPlannerModal } from './components/AiEpicPlannerModal';
 import { CopilotDrawer } from './components/CopilotDrawer';
+import { FinOpsModal } from './components/FinOpsModal';
 import { GridView } from './components/GridView';
 import { KanbanView } from './components/KanbanView';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { OverviewView } from './components/OverviewView';
 import { PermaTrackView } from './components/PermaTrackView';
 import { ProjectGanttView } from './components/ProjectGanttView';
+import { PwaInstallBanner } from './components/PwaInstallBanner';
 import { Sidebar } from './components/Sidebar';
 import { SpacePermissionsModal } from './components/SpacePermissionsModal';
 import { TicketDrawer } from './components/TicketDrawer';
@@ -73,6 +75,13 @@ export const App: React.FC = () => {
   const spaces = useAppStore((s) => s.spaces);
   const activeSpaceKey = useAppStore((s) => s.activeSpaceKey);
   const schema = useAppStore((s) => s.schema);
+  const combinedMode = useAppStore((s) => s.combinedMode);
+  const combinedGroupId = useAppStore((s) => s.combinedGroupId);
+  const combinedSpacesIncluded = useAppStore((s) => s.combinedSpacesIncluded);
+  const combinedConflictsSummary = useAppStore(
+    (s) => s.combinedConflictsSummary
+  );
+  const orgGroups = useAppStore((s) => s.orgGroups);
 
   const activeView = useAppStore((s) => s.activeView);
   const setActiveView = useAppStore((s) => s.setActiveView);
@@ -84,6 +93,24 @@ export const App: React.FC = () => {
   );
   const toasts = useAppStore((s) => s.toasts);
   const dismissToast = useAppStore((s) => s.dismissToast);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('permaplan_sidebar_collapsed_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('permaplan_sidebar_collapsed_v1', next ? '1' : '0');
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  };
 
   const emailLower = (currentUser.email || '').toLowerCase();
   const isMainAdmin =
@@ -242,18 +269,20 @@ export const App: React.FC = () => {
     return (
       <div
         style={{
-          minHeight: '100vh',
-          width: '100vw',
+          minHeight: '100dvh',
+          width: '100%',
+          boxSizing: 'border-box',
           background: 'var(--bg-deep)',
           display: 'grid',
           placeItems: 'center',
-          padding: 24,
+          padding: 16,
         }}
       >
         <div
           className="pm-card"
           style={{
-            width: 'min(490px, 95vw)',
+            width: '100%',
+            maxWidth: 460,
             overflow: 'hidden',
             boxShadow: 'var(--shadow-lg)',
           }}
@@ -297,6 +326,9 @@ export const App: React.FC = () => {
 
   const activeSpaceObj =
     spaces.find((s) => s.key === activeSpaceKey) || schema.space;
+  const activeCombinedGroup = combinedGroupId
+    ? orgGroups.find((g) => g.id === combinedGroupId)
+    : undefined;
   const hasNoDelegatedSpace = !loadingInitial && spaces.length === 0;
   const effectiveSpaceRole = resolveEffectiveSpaceRole(
     currentUser,
@@ -318,11 +350,16 @@ export const App: React.FC = () => {
     : MODE_TABS;
 
   return (
-    <div className="pm-app-shell">
+    <div
+      className={`pm-app-shell ${sidebarCollapsed ? 'pm-sidebar-collapsed' : ''}`}
+    >
       <Sidebar />
 
       <div className="pm-main-col">
-        <Topbar />
+        <Topbar
+          sidebarCollapsed={sidebarCollapsed}
+          onToggleSidebar={toggleSidebar}
+        />
 
         {/* ESTADO DE ERRO DE CONEXÃO / API (SEM FALLBACK SILENCIOSO) */}
         {bootstrapError ? (
@@ -514,21 +551,51 @@ export const App: React.FC = () => {
           </main>
         ) : (
           <>
-            {/* Subbarra com Título do Espaço e Mode Switcher das 5 Visões */}
+            {/* Subbarra compacta de 1 linha com Título do Espaço e métricas */}
             <div className="pm-workspace-bar">
               <div className="pm-space-headline">
-                <span className="pm-space-key-badge">{activeSpaceKey}</span>
-                <div>
-                  <h1>
-                    {activeSpaceObj?.name
+                <span
+                  className="pm-space-key-badge"
+                  style={
+                    combinedMode
+                      ? {
+                          background: '#6467C1',
+                          color: '#FFFFFF',
+                          borderColor: '#585CAF',
+                        }
+                      : undefined
+                  }
+                >
+                  {combinedMode ? 'CONSOLIDADO' : activeSpaceKey}
+                </span>
+                <h1 className="pm-space-title-inline">
+                  {combinedMode
+                    ? `Visão Consolidada (${combinedSpacesIncluded.length || spaces.length})${activeCombinedGroup ? ` · ${activeCombinedGroup.name}` : ''} · ${VIEW_TITLES[activeView]}`
+                    : activeSpaceObj?.name
                       ? `${activeSpaceObj.name} · ${VIEW_TITLES[activeView]}`
                       : VIEW_TITLES[activeView]}
-                  </h1>
-                  <div className="pm-space-meta tabular-nums">
-                    {totalCount} tickets ativos · Total de horas alocadas:{' '}
-                    <strong>{formatHours(totalRollupHours)}</strong>
-                  </div>
-                </div>
+                </h1>
+                <span className="pm-space-meta tabular-nums">
+                  {totalCount} tickets · <strong>{formatHours(totalRollupHours)}</strong>
+                </span>
+                {combinedMode &&
+                  combinedConflictsSummary &&
+                  combinedConflictsSummary.total_alerts > 0 && (
+                    <span
+                      style={{
+                        fontSize: 10.5,
+                        fontWeight: 700,
+                        padding: '1px 7px',
+                        borderRadius: 999,
+                        background: '#FEF3C7',
+                        color: '#92400E',
+                        border: '1px solid #FDE68A',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      ⚠ {combinedConflictsSummary.total_alerts} alerta(s)
+                    </span>
+                  )}
               </div>
 
               <div
@@ -553,7 +620,11 @@ export const App: React.FC = () => {
             </div>
 
             {/* Área Principal da Visão Ativa */}
-            <main className="pm-viewport">
+            <main
+              className={`pm-viewport ${
+                activeView === 'kanban' ? 'pm-viewport-kanban-column' : ''
+              }`}
+            >
               {activeView === 'overview' && <OverviewView />}
               {activeView === 'kanban' && <KanbanView />}
               {activeView === 'grid' && <GridView />}
@@ -568,7 +639,6 @@ export const App: React.FC = () => {
       {/* Drawers e Modais Globais */}
       <TicketDrawer />
       <CopilotDrawer />
-      <AiEpicPlannerModal />
       <SpacePermissionsModal />
       <CreateSpaceModal />
       <AdminUsersModal />
@@ -577,7 +647,10 @@ export const App: React.FC = () => {
       <NoCodeStatusModal />
       <NoCodePrioritiesModal />
       <NoCodeFieldModal />
+      <FinOpsModal />
       <LoginModal />
+      <MobileBottomNav />
+      <PwaInstallBanner />
 
       {renderToasts()}
     </div>

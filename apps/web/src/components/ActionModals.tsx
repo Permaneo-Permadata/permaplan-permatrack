@@ -1482,12 +1482,16 @@ export const GoogleWorkspaceAuthPanel: React.FC<{
         },
       });
       gsiBtnRef.current.innerHTML = '';
+      const maxBtnWidth = Math.min(
+        320,
+        Math.max(240, (gsiBtnRef.current.parentElement?.clientWidth || 320) - 24)
+      );
       window.google.accounts.id.renderButton(gsiBtnRef.current, {
         theme: 'outline',
         size: 'large',
         text: 'signin_with',
         shape: 'pill',
-        width: 340,
+        width: maxBtnWidth,
       });
       setGsiReady(true);
     };

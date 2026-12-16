@@ -72,6 +72,7 @@ Acesse `http://localhost:5173` (proxy `/api` -> `http://127.0.0.1:8080`).
 - **Mapa Interativo da Arquitetura (100% Offline):** [mapa.html](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/mapa.html)
 - **Recap Executivo & Progresso:** [RECAP.md](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/RECAP.md)
 - **Contrato Único de API:** [docs/CONTRACT.md](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/docs/CONTRACT.md)
+- **Estratégia Mobile & PWA (`ADR_002`):** [docs/ADR_002_MOBILE_STRATEGY.md](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/docs/ADR_002_MOBILE_STRATEGY.md)
 - **Guia Deploy VM vs Cloud Run:** [deploy/cloudrun/README_DEPLOY.md](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/deploy/cloudrun/README_DEPLOY.md)
 - **Operação & CI/CD:** [DevOps.md](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/DevOps.md)
 - **Dados & Linhagem:** [DataOps.md](file:///c:/Users/luiz.pinheiro/Desktop/MAIN-V3/PROJETOS/SYS-PLAN-SYS-TRACK/DataOps.md)

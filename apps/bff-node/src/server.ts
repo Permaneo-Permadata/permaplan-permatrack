@@ -404,6 +404,10 @@ export function createBffServer(options: CreateBffServerOptions): http.Server {
     const transport = isHttps ? https : http;
 
     const headers: http.OutgoingHttpHeaders = { ...req.headers };
+    const originalHost = req.headers["x-forwarded-host"] || req.headers.host;
+    if (originalHost) {
+      headers["x-forwarded-host"] = String(originalHost);
+    }
     headers.host = upstreamUrl.host;
     delete headers.connection;
 

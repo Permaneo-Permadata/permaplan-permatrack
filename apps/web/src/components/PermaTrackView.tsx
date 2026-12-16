@@ -712,7 +712,7 @@ export const PermaTrackView: React.FC = () => {
                       >
                         <input
                           className="pm-input"
-                          style={{ flex: 1, minWidth: 240, background: 'var(--bg-deep)' }}
+                          style={{ flex: '1 1 200px', minWidth: 0, background: 'var(--bg-deep)' }}
                           placeholder="Resumo breve da entrega realizada neste projeto..."
                           value={row.description}
                           onChange={(e) =>
@@ -846,6 +846,7 @@ export const PermaTrackView: React.FC = () => {
               display: 'flex',
               justifyContent: 'flex-end',
               alignItems: 'center',
+              flexWrap: 'wrap',
               gap: 10,
               marginTop: 20,
             }}
@@ -878,7 +879,7 @@ export const PermaTrackView: React.FC = () => {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div
             className="pm-kpi-grid"
-            style={{ gridTemplateColumns: 'repeat(3, minmax(180px, 1fr))' }}
+            style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}
           >
             <div className="pm-card pm-kpi-card">
               <div>
@@ -1045,7 +1046,8 @@ export const PermaTrackView: React.FC = () => {
           </div>
 
           <div className="pm-grid-table-shell">
-            <table className="pm-grid-table">
+            <div className="pm-table-scroll">
+              <table className="pm-grid-table">
               <thead>
                 <tr>
                   <th style={{ width: 185 }}>Data</th>
@@ -1202,7 +1204,8 @@ export const PermaTrackView: React.FC = () => {
                   );
                 })}
               </tbody>
-            </table>
+              </table>
+            </div>
           </div>
         </div>
       )}

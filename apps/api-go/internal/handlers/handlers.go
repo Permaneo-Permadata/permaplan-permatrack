@@ -24,6 +24,8 @@ type Config struct {
 	IAServiceURL       string
 	GoogleClientID     string
 	GoogleTokenInfoURL string
+	GoogleJWKSURL      string
+	WebhookToken       string
 	AllowedDomains     []string
 	CORSOrigins        []string
 	NowFn              func() time.Time
@@ -33,12 +35,14 @@ type API struct {
 	store              *db.Store
 	hub                *sse.Hub
 	ia                 *IAClient
+	jwks               *GoogleJWKSCache
 	logger             *slog.Logger
 	authMode           string
 	allowHeaderSwitch  bool
 	defaultDevUserID   string
 	googleClientID     string
 	googleTokenInfoURL string
+	webhookToken       string
 	allowedDomains     []string
 	corsOrigins        map[string]bool
 	nowFn              func() time.Time
@@ -79,6 +83,11 @@ func DefaultConfigFromEnv() Config {
 	if gClientID == "" {
 		gClientID = strings.TrimSpace(os.Getenv("GOOGLE_OAUTH_CLIENT_ID"))
 	}
+	gJWKSURL := strings.TrimSpace(os.Getenv("GOOGLE_JWKS_URL"))
+	if gJWKSURL == "" {
+		gJWKSURL = defaultGoogleJWKSURL
+	}
+	webhookTok := strings.TrimSpace(os.Getenv("HARN_WEBHOOK_TOKEN"))
 	var allowedDomains []string
 	if rawDomains := strings.TrimSpace(os.Getenv("ALLOWED_GOOGLE_DOMAINS")); rawDomains != "" {
 		for _, p := range strings.Split(rawDomains, ",") {
@@ -91,10 +100,14 @@ func DefaultConfigFromEnv() Config {
 	origins := []string{
 		"http://localhost:5173",
 		"http://127.0.0.1:5173",
+		"http://localhost:5174",
+		"http://127.0.0.1:5174",
 		"http://localhost:4173",
 		"http://localhost:4174",
 		"http://127.0.0.1:4174",
 		"http://localhost:8080",
+		"http://localhost:8081",
+		"http://127.0.0.1:8081",
 	}
 	if extra := strings.TrimSpace(os.Getenv("CORS_ORIGIN")); extra != "" {
 		for _, p := range strings.Split(extra, ",") {
@@ -110,10 +123,24 @@ func DefaultConfigFromEnv() Config {
 		IAServiceURL:       iaURL,
 		GoogleClientID:     gClientID,
 		GoogleTokenInfoURL: "https://oauth2.googleapis.com/tokeninfo",
+		GoogleJWKSURL:      gJWKSURL,
+		WebhookToken:       webhookTok,
 		AllowedDomains:     allowedDomains,
 		CORSOrigins:        origins,
 		NowFn:              func() time.Time { return time.Now().UTC() },
 	}
+}
+
+func (a *API) getWebhookToken() string {
+	if strings.TrimSpace(a.webhookToken) != "" {
+		return strings.TrimSpace(a.webhookToken)
+	}
+	return strings.TrimSpace(os.Getenv("HARN_WEBHOOK_TOKEN"))
+}
+
+// JWKSCache exposes the GoogleJWKSCache for test instrumentation.
+func (a *API) JWKSCache() *GoogleJWKSCache {
+	return a.jwks
 }
 
 func NewAPI(store *db.Store, hub *sse.Hub, cfg Config) *API {
@@ -126,20 +153,28 @@ func NewAPI(store *db.Store, hub *sse.Hub, cfg Config) *API {
 	if cfg.GoogleTokenInfoURL == "" {
 		cfg.GoogleTokenInfoURL = "https://oauth2.googleapis.com/tokeninfo"
 	}
+	if cfg.GoogleJWKSURL == "" {
+		cfg.GoogleJWKSURL = defaultGoogleJWKSURL
+	}
 	originMap := make(map[string]bool, len(cfg.CORSOrigins))
 	for _, o := range cfg.CORSOrigins {
-		originMap[o] = true
+		clean := strings.TrimRight(strings.TrimSpace(o), "/")
+		if clean != "" {
+			originMap[clean] = true
+		}
 	}
 	return &API{
 		store:              store,
 		hub:                hub,
 		ia:                 NewIAClient(cfg.IAServiceURL),
+		jwks:               NewGoogleJWKSCache(cfg.GoogleJWKSURL),
 		logger:             newStructuredLogger(),
 		authMode:           cfg.AuthMode,
 		allowHeaderSwitch:  cfg.AllowHeaderSwitch,
 		defaultDevUserID:   cfg.DefaultDevUserID,
 		googleClientID:     cfg.GoogleClientID,
 		googleTokenInfoURL: cfg.GoogleTokenInfoURL,
+		webhookToken:       cfg.WebhookToken,
 		allowedDomains:     cfg.AllowedDomains,
 		corsOrigins:        originMap,
 		nowFn:              cfg.NowFn,
@@ -151,6 +186,7 @@ func (a *API) Router() http.Handler {
 
 	// 3.1 Health, Corporate Google Auth, Session & Global Main Admin RBAC
 	mux.HandleFunc("GET /api/health", a.handleHealth)
+	mux.HandleFunc("GET /api/auth/config", a.handleAuthConfig)
 	mux.HandleFunc("POST /api/auth/login", a.handleLogin)
 	mux.HandleFunc("POST /api/auth/google", a.handleGoogleAuth)
 	mux.HandleFunc("POST /api/auth/logout", a.handleLogout)
@@ -202,12 +238,16 @@ func (a *API) Router() http.Handler {
 	mux.HandleFunc("PATCH /api/spaces/{spaceKey}/custom-fields/reorder", a.requireSpaceRole("editor", a.handleReorderCustomFields))
 	mux.HandleFunc("DELETE /api/spaces/{spaceKey}/custom-fields/{fieldId}", a.requireSpaceRole("editor", a.handleDeleteCustomField))
 
-	// 3.4 Work Items (3-Level Hierarchy + Ledger + Comments)
+	// 3.4 Work Items (3-Level Hierarchy + Ledger + Comments + Combined Board F3 + Planner F2)
+	mux.HandleFunc("GET /api/groups", a.requireSignedIn(a.handleListPublicGroups))
+	mux.HandleFunc("GET /api/spaces/combined/items", a.requireSignedIn(a.handleCombinedBoardItems))
 	mux.HandleFunc("GET /api/spaces/{spaceKey}/items", a.requireSpaceRole("user", a.handleListSpaceItems))
 	mux.HandleFunc("POST /api/spaces/{spaceKey}/items", a.requireSpaceRole("user", a.handleCreateWorkItem))
 	mux.HandleFunc("GET /api/items/{itemId}", a.requireSignedIn(a.handleGetItemDetail))
 	mux.HandleFunc("PATCH /api/items/{itemId}", a.requireSignedIn(a.handleUpdateWorkItem))
 	mux.HandleFunc("POST /api/items/{itemId}/comments", a.requireSignedIn(a.handleAddComment))
+	mux.HandleFunc("POST /api/items/{itemId}/plan", a.requireSignedIn(a.handlePlanCard))
+	mux.HandleFunc("POST /api/items/{itemId}/apply-plan", a.requireSignedIn(a.handleApplyCardPlan))
 	mux.HandleFunc("DELETE /api/items/{itemId}", a.requireSignedIn(a.handleDeleteWorkItem))
 
 	// 3.5 Tab 1: Overview + SLA + Hours Allocation
@@ -215,11 +255,15 @@ func (a *API) Router() http.Handler {
 	mux.HandleFunc("PUT /api/spaces/{spaceKey}/overview-layout", a.requireSpaceRole("editor", a.handleUpdateOverviewLayout))
 	mux.HandleFunc("PATCH /api/spaces/{spaceKey}/overview-layout", a.requireSpaceRole("editor", a.handleUpdateOverviewLayout))
 
-	// 3.6 PermaTrack & Copilot IA + AI Planning & SLA Risk + Gantt Cascade
+	// 3.6 PermaTrack & Copilot IA + AI Planning & SLA Risk + Gantt Cascade + Webhooks (F5) + FinOps (F6)
 	mux.HandleFunc("GET /api/permatrack/worklogs", a.requireSignedIn(a.handleListWorklogs))
 	mux.HandleFunc("POST /api/permatrack/generate-drafts", a.requireSignedIn(a.handleGenerateDrafts))
 	mux.HandleFunc("PATCH /api/permatrack/worklogs/{worklogId}", a.requireSignedIn(a.handleUpdateWorklog))
 	mux.HandleFunc("POST /api/copilot/ask", a.requireSignedIn(a.handleCopilotAsk))
+	mux.HandleFunc("POST /api/copilot/apply-actions", a.requireSignedIn(a.handleCopilotApplyActions))
+	mux.HandleFunc("POST /api/webhooks/agent-run", a.handleAgentRunWebhook)
+	mux.HandleFunc("GET /api/finops/status", a.requireSignedIn(a.handleFinOpsStatus))
+	mux.HandleFunc("PATCH /api/finops/config", a.requireMainAdmin(a.handleUpdateFinOpsConfig))
 	mux.HandleFunc("POST /api/spaces/{spaceKey}/ai-plan-epic", a.requireSpaceRole("editor", a.handleAIPlanEpic))
 	mux.HandleFunc("GET /api/spaces/{spaceKey}/sla-risk", a.requireSpaceRole("user", a.handleGetSLARisk))
 	mux.HandleFunc("POST /api/spaces/{spaceKey}/gantt/cascade", a.requireSpaceRole("editor", a.handleGanttCascade))
@@ -227,7 +271,7 @@ func (a *API) Router() http.Handler {
 	// 3.7 Real-time SSE Hub (Cross-Space Isolated)
 	mux.HandleFunc("GET /api/events", a.requireSignedIn(a.handleEvents))
 
-	return a.withTrace(a.withCORS(a.withBodyLimit(mux)))
+	return a.withTrace(a.withCORS(a.withOriginGuard(a.withBodyLimit(mux))))
 }
 
 func (a *API) withTrace(next http.Handler) http.Handler {
@@ -236,6 +280,46 @@ func (a *API) withTrace(next http.Handler) http.Handler {
 		ctx := WithTraceContext(r.Context(), tc)
 		w.Header().Set("X-Trace-Id", tc.TraceID)
 		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func (a *API) isOriginAllowed(origin string, r *http.Request) bool {
+	if origin == "" {
+		return true
+	}
+	if a.corsOrigins[origin] || a.corsOrigins["*"] {
+		return true
+	}
+	// Permite requisições same-origin vindas via reverse proxy (Nginx -> Cloud Run)
+	if fwdHost := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); fwdHost != "" {
+		if strings.EqualFold(origin, "https://"+fwdHost) || strings.EqualFold(origin, "http://"+fwdHost) {
+			return true
+		}
+	}
+	if reqHost := strings.TrimSpace(r.Host); reqHost != "" {
+		if strings.EqualFold(origin, "https://"+reqHost) || strings.EqualFold(origin, "http://"+reqHost) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *API) withOriginGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+			origin := strings.TrimRight(strings.TrimSpace(r.Header.Get("Origin")), "/")
+			if origin != "" && !a.isOriginAllowed(origin, r) {
+				writeJSON(w, http.StatusForbidden, map[string]any{
+					"ok":     false,
+					"code":   "ORIGIN_FORBIDDEN",
+					"error":  "Origem HTTP não autorizada para operações de escrita (proteção anti-CSRF)",
+					"origin": origin,
+				})
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 
@@ -256,7 +340,7 @@ func (a *API) withCORS(next http.Handler) http.Handler {
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-User-Id, X-User-Email, Accept, Cache-Control")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-User-Id, X-User-Email, X-Webhook-Token, Accept, Cache-Control")
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
@@ -320,6 +404,14 @@ func (a *API) handleHealth(w http.ResponseWriter, _ *http.Request) {
 		"engine":      "go-1.26",
 		"db_driver":   a.store.Driver(),
 		"sse_clients": a.hub.ClientCount(),
+	})
+}
+
+func (a *API) handleAuthConfig(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":               true,
+		"auth_mode":        a.authMode,
+		"google_client_id": a.getGoogleClientID(),
 	})
 }
 
@@ -1056,11 +1148,23 @@ func (a *API) handleListSpaceItems(w http.ResponseWriter, r *http.Request) {
 		mapStoreError(w, err)
 		return
 	}
+	if sp, spErr := a.store.GetSpace(r.Context(), spaceKey); spErr == nil && sp != nil {
+		for _, it := range flat {
+			it.SpaceName = sp.Name
+		}
+	}
+	totalAlerts, resCollisions, overloadAlerts := sla.DetectConflicts(flat)
+	sla.SyncConflictsToTree(flat, tree)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"flat_items":         flat,
 		"tree_items":         tree,
 		"total_count":        count,
 		"total_rollup_hours": totalRollup,
+		"conflicts_summary": models.ConflictsSummary{
+			TotalAlerts:        totalAlerts,
+			ResourceCollisions: resCollisions,
+			AssigneeOverloads:  overloadAlerts,
+		},
 	})
 }
 
@@ -1626,8 +1730,14 @@ func (a *API) handleCopilotAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	overview, _ := a.store.GetSpaceOverview(r.Context(), spaceKey, now)
+	users, _ := a.store.ListUsers(r.Context(), true)
+	orgAreas, _ := a.store.ListOrgAreas(r.Context())
+	areaNames := make([]string, 0, len(orgAreas))
+	for _, ar := range orgAreas {
+		areaNames = append(areaNames, ar.Name)
+	}
 
-	ans := a.ia.CopilotAsk(r.Context(), strings.ToUpper(spaceKey), question, flat, overview)
+	ans := a.ia.CopilotActions(r.Context(), strings.ToUpper(spaceKey), question, flat, overview, users, areaNames)
 	writeJSON(w, http.StatusOK, ans)
 }
 

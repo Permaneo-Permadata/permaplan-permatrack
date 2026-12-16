@@ -183,7 +183,20 @@ interface AppState {
     description?: string;
     owner_email?: string;
     owner_name?: string;
+    extra_members?: {
+      email: string;
+      name?: string;
+      space_role: 'space_admin' | 'editor' | 'user';
+    }[];
   }) => Promise<Space | null>;
+  updateSpaceWorkflow: (
+    spaceKey: string,
+    payload: {
+      require_assignee_on_active: boolean;
+      require_note_on_blocked: boolean;
+      enforce_wip_limit: boolean;
+    }
+  ) => Promise<boolean>;
   deleteSpace: (spaceKey: string) => Promise<boolean>;
 
   getSpaceMembers: (spaceKey: string) => Promise<{
@@ -1063,6 +1076,28 @@ export const useAppStore = create<AppState>((set, get) => ({
           : 'Erro ao criar novo espaço';
       get().pushToast(msg, 'error');
       return null;
+    }
+  },
+
+  updateSpaceWorkflow: async (spaceKey, payload) => {
+    try {
+      const res = await api.updateSpaceWorkflow(spaceKey, payload);
+      set((s) => ({
+        schema: {
+          ...s.schema,
+          workflow: res.workflow,
+        },
+      }));
+      await get().loadSpaceData();
+      get().pushToast('Regras de workflow do espaço atualizadas!', 'success');
+      return true;
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? `HTTP ${err.status}: ${err.message}`
+          : 'Erro ao salvar workflow do espaço';
+      get().pushToast(msg, 'error');
+      return false;
     }
   },
 

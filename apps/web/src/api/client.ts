@@ -28,11 +28,14 @@ import type {
   Role,
   Space,
   SpaceMember,
+  SpaceMemberInput,
   SpaceRole,
   SpaceSchema,
+  SpaceWorkflowConfig,
   StatusDef,
   User,
   WorkItem,
+  WorkItemAttachment,
   WorklogsResponse,
 } from '../types/contract';
 import { getTodayBrtYmd } from '../utils/format';
@@ -329,6 +332,7 @@ export const api = {
     description?: string;
     owner_email?: string;
     owner_name?: string;
+    extra_members?: SpaceMemberInput[];
   }): Promise<Space> => {
     const res = await requestJson<{ space?: Space } & Partial<Space>>(
       '/api/spaces',
@@ -483,6 +487,67 @@ export const api = {
         method: 'DELETE',
       }
     ),
+
+  updateSpaceWorkflow: (
+    spaceKey: string,
+    payload: {
+      require_assignee_on_active: boolean;
+      require_note_on_blocked: boolean;
+      enforce_wip_limit: boolean;
+    }
+  ) =>
+    requestJson<{ ok: boolean; workflow: SpaceWorkflowConfig }>(
+      `/api/spaces/${encodeURIComponent(spaceKey)}/workflow`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  listAttachments: async (itemId: string): Promise<WorkItemAttachment[]> => {
+    const res = await requestJson<{ attachments: WorkItemAttachment[] }>(
+      `/api/items/${encodeURIComponent(itemId)}/attachments`
+    );
+    return Array.isArray(res.attachments) ? res.attachments : [];
+  },
+
+  uploadAttachment: async (
+    itemId: string,
+    file: File
+  ): Promise<WorkItemAttachment> => {
+    const fd = new FormData();
+    fd.append('file', file);
+    const headers: Record<string, string> = {};
+    if (currentHeaderUserId) headers['X-User-Id'] = currentHeaderUserId;
+    if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+    const res = await fetch(
+      `/api/items/${encodeURIComponent(itemId)}/attachments`,
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: fd,
+      }
+    );
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+      attachment?: WorkItemAttachment;
+    };
+    if (!res.ok || !data.attachment) {
+      throw new Error(data.error || `Falha ao anexar arquivo (HTTP ${res.status})`);
+    }
+    return data.attachment;
+  },
+
+  deleteAttachment: (attachmentId: string) =>
+    requestJson<{ ok: boolean }>(
+      `/api/attachments/${encodeURIComponent(attachmentId)}`,
+      { method: 'DELETE' }
+    ),
+
+  getAttachmentDownloadUrl: (attachmentId: string) =>
+    `/api/attachments/${encodeURIComponent(attachmentId)}`,
 
   createPriority: (
     spaceKey: string,

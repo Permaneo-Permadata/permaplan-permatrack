@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   BarChart3,
   CalendarRange,
@@ -6,12 +6,15 @@ import {
   FolderPlus,
   KanbanSquare,
   Layers,
+  Search,
+  Settings,
   ShieldCheck,
   Table2,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import type { SpaceRole, ViewMode } from '../types/contract';
 import {
+  canCustomizeSpaceRole,
   canManageMembersRole,
   formatHours,
   getSpaceRoleBadge,
@@ -63,7 +66,17 @@ export const Sidebar: React.FC = () => {
     spaces,
     activeSpaceKey
   );
+  const canEditSpaceConfig = canCustomizeSpaceRole(effectiveRole);
   const canOpenAdminPanel = isMainAdmin || canManageMembersRole(effectiveRole);
+  const [spaceQuery, setSpaceQuery] = useState('');
+  const filteredSpaces = useMemo(() => {
+    const q = spaceQuery.trim().toLowerCase();
+    if (!q) return spaces;
+    return spaces.filter(
+      (sp) =>
+        sp.key.toLowerCase().includes(q) || sp.name.toLowerCase().includes(q)
+    );
+  }, [spaces, spaceQuery]);
 
   const getRoleShort = (role?: SpaceRole): string => {
     const eff: SpaceRole = isMainAdmin ? 'main_admin' : role || 'user';
@@ -180,13 +193,53 @@ export const Sidebar: React.FC = () => {
             )}
           </div>
 
+          {spaces.length > 0 && (
+            <div
+              className="pm-hide-compact"
+              style={{ position: 'relative', marginBottom: 6 }}
+            >
+              <Search
+                size={12}
+                style={{
+                  position: 'absolute',
+                  left: 9,
+                  top: 9,
+                  color: 'rgba(255,255,255,0.55)',
+                  pointerEvents: 'none',
+                }}
+              />
+              <input
+                type="search"
+                aria-label="Pesquisar espaço"
+                placeholder="Procurar espaço..."
+                value={spaceQuery}
+                onChange={(e) => setSpaceQuery(e.target.value)}
+                style={{
+                  width: '100%',
+                  height: 29,
+                  borderRadius: 7,
+                  border: '1px solid rgba(255, 255, 255, 0.14)',
+                  background: 'rgba(255, 255, 255, 0.06)',
+                  color: '#FFFFFF',
+                  padding: '0 8px 0 26px',
+                  fontSize: 11.5,
+                  fontFamily: 'inherit',
+                  outline: 'none',
+                }}
+              />
+            </div>
+          )}
+
           <div
             className="pm-side-nav"
             role="list"
             aria-label="Lista de espaços autorizados"
-            style={{ maxHeight: 196, overflowY: 'auto' }}
+            style={{
+              maxHeight: filteredSpaces.length > 10 ? 340 : 380,
+              overflowY: filteredSpaces.length > 10 ? 'auto' : 'visible',
+            }}
           >
-            {spaces.map((sp) => {
+            {filteredSpaces.map((sp) => {
               const isActive = !combinedMode && sp.key === activeSpaceKey;
               return (
                 <button
@@ -335,6 +388,17 @@ export const Sidebar: React.FC = () => {
                 )}
               </button>
             ))}
+            {canEditSpaceConfig && (
+              <button
+                type="button"
+                className={`pm-side-btn ${activeView === 'space_settings' ? 'active' : ''}`}
+                onClick={() => setActiveView('space_settings')}
+                title="Configuração do Espaço · Workflow, Colunas, Prioridades e Membros"
+              >
+                <Settings size={16} />
+                <span className="pm-hide-compact">Config. do Espaço</span>
+              </button>
+            )}
             {canOpenAdminPanel && (
               <button
                 type="button"

@@ -237,8 +237,9 @@ func (a *API) Router() http.Handler {
 	mux.HandleFunc("POST /api/spaces/{spaceKey}/custom-fields", a.requireSpaceRole("editor", a.handleCreateCustomField))
 	mux.HandleFunc("PATCH /api/spaces/{spaceKey}/custom-fields/reorder", a.requireSpaceRole("editor", a.handleReorderCustomFields))
 	mux.HandleFunc("DELETE /api/spaces/{spaceKey}/custom-fields/{fieldId}", a.requireSpaceRole("editor", a.handleDeleteCustomField))
+	mux.HandleFunc("PUT /api/spaces/{spaceKey}/workflow", a.requireSpaceRole("editor", a.handleUpdateSpaceWorkflow))
 
-	// 3.4 Work Items (3-Level Hierarchy + Ledger + Comments + Combined Board F3 + Planner F2)
+	// 3.4 Work Items (3-Level Hierarchy + Ledger + Comments + Attachments + Combined Board F3 + Planner F2)
 	mux.HandleFunc("GET /api/groups", a.requireSignedIn(a.handleListPublicGroups))
 	mux.HandleFunc("GET /api/spaces/combined/items", a.requireSignedIn(a.handleCombinedBoardItems))
 	mux.HandleFunc("GET /api/spaces/{spaceKey}/items", a.requireSpaceRole("user", a.handleListSpaceItems))
@@ -248,6 +249,10 @@ func (a *API) Router() http.Handler {
 	mux.HandleFunc("POST /api/items/{itemId}/comments", a.requireSignedIn(a.handleAddComment))
 	mux.HandleFunc("POST /api/items/{itemId}/plan", a.requireSignedIn(a.handlePlanCard))
 	mux.HandleFunc("POST /api/items/{itemId}/apply-plan", a.requireSignedIn(a.handleApplyCardPlan))
+	mux.HandleFunc("GET /api/items/{itemId}/attachments", a.requireSignedIn(a.handleListAttachments))
+	mux.HandleFunc("POST /api/items/{itemId}/attachments", a.requireSignedIn(a.handleUploadAttachment))
+	mux.HandleFunc("GET /api/attachments/{attachmentId}", a.requireSignedIn(a.handleDownloadAttachment))
+	mux.HandleFunc("DELETE /api/attachments/{attachmentId}", a.requireSignedIn(a.handleDeleteAttachment))
 	mux.HandleFunc("DELETE /api/items/{itemId}", a.requireSignedIn(a.handleDeleteWorkItem))
 
 	// 3.5 Tab 1: Overview + SLA + Hours Allocation
@@ -326,7 +331,11 @@ func (a *API) withOriginGuard(next http.Handler) http.Handler {
 func (a *API) withBodyLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil && (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch) {
-			r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+			limit := int64(2 << 20)
+			if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/attachments") {
+				limit = 12 << 20
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -731,17 +740,18 @@ func (a *API) handleListSpaces(w http.ResponseWriter, r *http.Request) {
 func (a *API) handleCreateSpace(w http.ResponseWriter, r *http.Request) {
 	actor := currentUser(r)
 	var req struct {
-		Key         string `json:"key"`
-		Name        string `json:"name"`
-		Description string `json:"description"`
-		OwnerEmail  string `json:"owner_email"`
-		OwnerName   string `json:"owner_name"`
+		Key          string                    `json:"key"`
+		Name         string                    `json:"name"`
+		Description  string                    `json:"description"`
+		OwnerEmail   string                    `json:"owner_email"`
+		OwnerName    string                    `json:"owner_name"`
+		ExtraMembers []models.SpaceMemberInput `json:"extra_members"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "JSON inválido"})
 		return
 	}
-	created, err := a.store.CreateSpace(r.Context(), actor, req.Key, req.Name, req.Description, req.OwnerEmail, req.OwnerName)
+	created, err := a.store.CreateSpace(r.Context(), actor, req.Key, req.Name, req.Description, req.OwnerEmail, req.OwnerName, req.ExtraMembers...)
 	if err != nil {
 		mapStoreError(w, err)
 		return

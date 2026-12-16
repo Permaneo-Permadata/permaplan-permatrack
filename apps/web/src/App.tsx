@@ -7,6 +7,7 @@ import {
   FolderPlus,
   KanbanSquare,
   RefreshCw,
+  Settings,
   ShieldCheck,
   Table2,
   X,
@@ -34,11 +35,13 @@ import { ProjectGanttView } from './components/ProjectGanttView';
 import { PwaInstallBanner } from './components/PwaInstallBanner';
 import { Sidebar } from './components/Sidebar';
 import { SpacePermissionsModal } from './components/SpacePermissionsModal';
+import { SpaceSettingsView } from './components/SpaceSettingsView';
 import { TicketDrawer } from './components/TicketDrawer';
 import { Topbar } from './components/Topbar';
 import { useAppStore } from './store/useAppStore';
 import type { ViewMode } from './types/contract';
 import {
+  canCustomizeSpaceRole,
   canManageMembersRole,
   formatHours,
   resolveEffectiveSpaceRole,
@@ -50,6 +53,7 @@ const VIEW_TITLES: Record<ViewMode, string> = {
   grid: 'Grid Hierárquico de Atividades',
   project: 'Project · Cronograma Integrado',
   permatrack: 'PermaTrack · Alocação de Horas',
+  space_settings: 'Configuração do Espaço',
   admin: 'Painel Admin · Usuários & Permissões',
 };
 
@@ -336,18 +340,30 @@ export const App: React.FC = () => {
     spaces,
     activeSpaceKey
   );
+  const canCustomizeSpace = canCustomizeSpaceRole(effectiveSpaceRole);
   const canOpenAdminPanel =
     isMainAdmin || canManageMembersRole(effectiveSpaceRole);
-  const visibleModeTabs = canOpenAdminPanel
-    ? [
-        ...MODE_TABS,
-        {
-          id: 'admin' as ViewMode,
-          label: 'Painel Admin',
-          icon: <ShieldCheck size={14} />,
-        },
-      ]
-    : MODE_TABS;
+  const visibleModeTabs = [
+    ...MODE_TABS,
+    ...(canCustomizeSpace
+      ? [
+          {
+            id: 'space_settings' as ViewMode,
+            label: 'Config. Espaço',
+            icon: <Settings size={14} />,
+          },
+        ]
+      : []),
+    ...(canOpenAdminPanel
+      ? [
+          {
+            id: 'admin' as ViewMode,
+            label: 'Painel Admin',
+            icon: <ShieldCheck size={14} />,
+          },
+        ]
+      : []),
+  ];
 
   return (
     <div
@@ -630,6 +646,7 @@ export const App: React.FC = () => {
               {activeView === 'grid' && <GridView />}
               {activeView === 'project' && <ProjectGanttView />}
               {activeView === 'permatrack' && <PermaTrackView />}
+              {activeView === 'space_settings' && <SpaceSettingsView />}
               {activeView === 'admin' && <AdminPanelView />}
             </main>
           </>

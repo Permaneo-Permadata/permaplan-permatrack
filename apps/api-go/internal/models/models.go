@@ -142,12 +142,39 @@ type CustomFieldDef struct {
 	ShowInTicket bool     `json:"show_in_ticket"`
 }
 
+type SpaceMemberInput struct {
+	Email     string `json:"email"`
+	Name      string `json:"name,omitempty"`
+	SpaceRole string `json:"space_role"`
+}
+
+type SpaceWorkflowConfig struct {
+	SpaceKey                string `json:"space_key"`
+	RequireAssigneeOnActive bool   `json:"require_assignee_on_active"`
+	RequireNoteOnBlocked    bool   `json:"require_note_on_blocked"`
+	EnforceWIPLimit         bool   `json:"enforce_wip_limit"`
+	UpdatedAt               string `json:"updated_at,omitempty"`
+}
+
+type WorkItemAttachment struct {
+	ID             string `json:"id"`
+	ItemID         string `json:"item_id"`
+	SpaceKey       string `json:"space_key"`
+	Filename       string `json:"filename"`
+	ContentType    string `json:"content_type"`
+	SizeBytes      int64  `json:"size_bytes"`
+	UploadedByID   string `json:"uploaded_by_id"`
+	UploadedByName string `json:"uploaded_by_name"`
+	CreatedAt      string `json:"created_at"`
+}
+
 type SpaceSchema struct {
-	Space        Space            `json:"space"`
-	MyRole       string           `json:"my_role"`
-	Statuses     []StatusDef      `json:"statuses"`
-	Priorities   []PriorityDef    `json:"priorities"`
-	CustomFields []CustomFieldDef `json:"custom_fields"`
+	Space        Space               `json:"space"`
+	MyRole       string              `json:"my_role"`
+	Statuses     []StatusDef         `json:"statuses"`
+	Priorities   []PriorityDef       `json:"priorities"`
+	CustomFields []CustomFieldDef    `json:"custom_fields"`
+	Workflow     SpaceWorkflowConfig `json:"workflow"`
 }
 
 // DefaultSpaceStatuses returns the canonical 7 Kanban statuses seeded in every new or migrated Space.

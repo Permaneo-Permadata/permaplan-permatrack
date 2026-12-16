@@ -294,7 +294,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   lastSsePulse: 0,
   loadingInitial: true,
 
-  isAuthenticated: localStorage.getItem('permaplan_logged_out') !== '1',
+  isAuthenticated:
+    import.meta.env.VITE_SSO_ONLY === 'true' ||
+    localStorage.getItem('permaplan_logged_out') !== '1',
   googleClientId: envGoogleClientId,
   authMode: 'development',
 
@@ -373,7 +375,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   bootstrap: async () => {
-    if (localStorage.getItem('permaplan_logged_out') === '1') {
+    if (import.meta.env.VITE_SSO_ONLY === 'true') {
+      localStorage.removeItem('permaplan_logged_out');
+    } else if (localStorage.getItem('permaplan_logged_out') === '1') {
       set({
         loadingInitial: false,
         isAuthenticated: false,
@@ -592,7 +596,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   logout: async () => {
+    const portalUrl = (
+      import.meta.env.VITE_PORTAL_URL || 'https://permahub.com.br'
+    ).replace(/\/+$/, '');
     await api.logout();
+    if (import.meta.env.VITE_SSO_ONLY === 'true') {
+      window.location.replace(`${portalUrl}/login`);
+      return;
+    }
     set({
       isAuthenticated: false,
       activeTicketId: null,

@@ -15,7 +15,7 @@ import time
 from typing import Any, Dict, List, Literal, Optional
 
 import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -325,6 +325,17 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @application.middleware("http")
+    async def propagate_w3c_traceparent(request: Request, call_next: Any) -> Any:
+        traceparent = (request.headers.get("traceparent") or "").strip().lower()
+        parts = traceparent.split("-")
+        trace_id = parts[1] if len(parts) == 4 and len(parts[1]) == 32 else ""
+        request.state.trace_id = trace_id
+        response = await call_next(request)
+        if trace_id:
+            response.headers["X-Trace-Id"] = trace_id
+        return response
 
     @application.get("/v1/health")
     @application.get("/health", include_in_schema=False)

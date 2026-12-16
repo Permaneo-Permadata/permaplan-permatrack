@@ -14,10 +14,10 @@ import {
 import { useAppStore } from '../store/useAppStore';
 import {
   canManageMembersRole,
-  getAvatarColor,
   getSpaceRoleBadge,
   resolveEffectiveSpaceRole,
 } from '../utils/format';
+import { UserAvatar } from './UserAvatar';
 
 export const Topbar: React.FC = () => {
   const globalSearch = useAppStore((s) => s.globalSearch);
@@ -91,17 +91,13 @@ export const Topbar: React.FC = () => {
           title={`Conectado como ${currentUser.name} (${currentUser.email})`}
           style={{ padding: '4px 10px 4px 5px' }}
         >
-          <span
-            className="pm-avatar"
-            style={{
-              background: getAvatarColor(currentUser.initials),
-              width: 24,
-              height: 24,
-              fontSize: 10,
-            }}
-          >
-            {currentUser.initials}
-          </span>
+          <UserAvatar
+            name={currentUser.name}
+            initials={currentUser.initials}
+            avatarUrl={currentUser.avatar_url}
+            size={24}
+            fontSize={10}
+          />
           <span
             style={{
               fontSize: 12,
@@ -186,16 +182,18 @@ export const Topbar: React.FC = () => {
           </>
         )}
 
-        <button
-          type="button"
-          className="pm-btn pm-btn-sm"
-          style={{ height: 36 }}
-          onClick={() => setLoginModalOpen(true)}
-          title="Trocar Conta Google Corporativa (@grupopermaneo.com.br)"
-        >
-          <RefreshCw size={13} />
-          <span className="pm-hide-compact">Trocar Conta</span>
-        </button>
+        {import.meta.env.VITE_SSO_ONLY !== 'true' && (
+          <button
+            type="button"
+            className="pm-btn pm-btn-sm"
+            style={{ height: 36 }}
+            onClick={() => setLoginModalOpen(true)}
+            title="Trocar Conta Google Corporativa (@grupopermaneo.com.br)"
+          >
+            <RefreshCw size={13} />
+            <span className="pm-hide-compact">Trocar Conta</span>
+          </button>
+        )}
 
         <button
           type="button"

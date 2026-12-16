@@ -58,13 +58,17 @@ func Open(ctx context.Context, databaseURL, sqlitePath string) (*Store, error) {
 			return nil, fmt.Errorf("ping postgres: %w", err)
 		}
 		s := &Store{db: conn, driver: "postgres"}
-		if err := s.migratePostgres(ctx); err != nil {
-			_ = conn.Close()
-			return nil, err
+		if !strings.EqualFold(strings.TrimSpace(os.Getenv("SKIP_EMBEDDED_MIGRATION")), "true") {
+			if err := s.migratePostgres(ctx); err != nil {
+				_ = conn.Close()
+				return nil, err
+			}
 		}
-		if err := s.SeedIfEmpty(ctx); err != nil {
-			_ = conn.Close()
-			return nil, err
+		if !strings.EqualFold(strings.TrimSpace(os.Getenv("SEED_DEMO_DATA")), "false") {
+			if err := s.SeedIfEmpty(ctx); err != nil {
+				_ = conn.Close()
+				return nil, err
+			}
 		}
 		if err := s.ensureV2Backfill(ctx); err != nil {
 			_ = conn.Close()
@@ -283,6 +287,7 @@ CREATE TABLE IF NOT EXISTS users (
     role TEXT NOT NULL DEFAULT 'viewer' CHECK (role IN ('viewer', 'edit', 'manager', 'admin')),
     active INTEGER NOT NULL DEFAULT 1,
     password_hash TEXT NOT NULL DEFAULT '',
+    avatar_url TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -523,11 +528,11 @@ func computeInitials(name string) string {
 }
 
 func (s *Store) GetUserByID(ctx context.Context, id string) (*models.User, error) {
-	q := s.rebind(`SELECT id, name, email, initials, area, role, active, password_hash, created_at FROM users WHERE id = ?`)
+	q := s.rebind(`SELECT id, name, email, initials, area, role, active, password_hash, COALESCE(avatar_url, ''), created_at FROM users WHERE id = ?`)
 	var u models.User
 	var createdRaw any
 	err := s.db.QueryRowContext(ctx, q, id).Scan(
-		&u.ID, &u.Name, &u.Email, &u.Initials, &u.Area, &u.Role, &u.Active, &u.PasswordHash, &createdRaw,
+		&u.ID, &u.Name, &u.Email, &u.Initials, &u.Area, &u.Role, &u.Active, &u.PasswordHash, &u.AvatarURL, &createdRaw,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -541,11 +546,11 @@ func (s *Store) GetUserByID(ctx context.Context, id string) (*models.User, error
 }
 
 func (s *Store) GetUserByEmail(ctx context.Context, email string) (*models.User, error) {
-	q := s.rebind(`SELECT id, name, email, initials, area, role, active, password_hash, created_at FROM users WHERE LOWER(email) = LOWER(?)`)
+	q := s.rebind(`SELECT id, name, email, initials, area, role, active, password_hash, COALESCE(avatar_url, ''), created_at FROM users WHERE LOWER(email) = LOWER(?)`)
 	var u models.User
 	var createdRaw any
 	err := s.db.QueryRowContext(ctx, q, strings.TrimSpace(email)).Scan(
-		&u.ID, &u.Name, &u.Email, &u.Initials, &u.Area, &u.Role, &u.Active, &u.PasswordHash, &createdRaw,
+		&u.ID, &u.Name, &u.Email, &u.Initials, &u.Area, &u.Role, &u.Active, &u.PasswordHash, &u.AvatarURL, &createdRaw,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -558,8 +563,18 @@ func (s *Store) GetUserByEmail(ctx context.Context, email string) (*models.User,
 	return &u, nil
 }
 
+func (s *Store) UpdateUserAvatar(ctx context.Context, userID, avatarURL string) error {
+	cleanURL := strings.TrimSpace(avatarURL)
+	if cleanURL == "" {
+		return nil
+	}
+	q := s.rebind(`UPDATE users SET avatar_url = ?, updated_at = ? WHERE id = ?`)
+	_, err := s.db.ExecContext(ctx, q, cleanURL, formatTimeUTC(time.Now().UTC()), userID)
+	return err
+}
+
 func (s *Store) ListUsers(ctx context.Context, activeOnly bool) ([]models.User, error) {
-	base := `SELECT id, name, email, initials, area, role, active, password_hash, created_at FROM users`
+	base := `SELECT id, name, email, initials, area, role, active, password_hash, COALESCE(avatar_url, ''), created_at FROM users`
 	if activeOnly {
 		if s.driver == "postgres" {
 			base += ` WHERE active = true`
@@ -579,7 +594,7 @@ func (s *Store) ListUsers(ctx context.Context, activeOnly bool) ([]models.User, 
 	for rows.Next() {
 		var u models.User
 		var createdRaw any
-		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.Initials, &u.Area, &u.Role, &u.Active, &u.PasswordHash, &createdRaw); err != nil {
+		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.Initials, &u.Area, &u.Role, &u.Active, &u.PasswordHash, &u.AvatarURL, &createdRaw); err != nil {
 			return nil, err
 		}
 		u.CreatedAt = scanTimeStr(createdRaw)
@@ -609,7 +624,7 @@ func (s *Store) CreateSession(ctx context.Context, token, userID string, expires
 
 func (s *Store) GetUserBySession(ctx context.Context, token string, now time.Time) (*models.User, error) {
 	q := s.rebind(`
-		SELECT u.id, u.name, u.email, u.initials, u.area, u.role, u.active, u.password_hash, u.created_at, s.expires_at
+		SELECT u.id, u.name, u.email, u.initials, u.area, u.role, u.active, u.password_hash, COALESCE(u.avatar_url, ''), u.created_at, s.expires_at
 		FROM sessions s
 		JOIN users u ON u.id = s.user_id
 		WHERE s.token = ?
@@ -617,7 +632,7 @@ func (s *Store) GetUserBySession(ctx context.Context, token string, now time.Tim
 	var u models.User
 	var createdRaw, expRaw any
 	err := s.db.QueryRowContext(ctx, q, token).Scan(
-		&u.ID, &u.Name, &u.Email, &u.Initials, &u.Area, &u.Role, &u.Active, &u.PasswordHash, &createdRaw, &expRaw,
+		&u.ID, &u.Name, &u.Email, &u.Initials, &u.Area, &u.Role, &u.Active, &u.PasswordHash, &u.AvatarURL, &createdRaw, &expRaw,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound

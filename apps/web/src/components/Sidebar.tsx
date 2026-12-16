@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  ArrowLeft,
   BarChart3,
   CalendarRange,
   Clock,
@@ -72,7 +73,7 @@ export const Sidebar: React.FC = () => {
     >
       <div className="pm-brand-header">
         <img
-          src="/brand/logo.svg"
+          src={`${import.meta.env.BASE_URL}brand/logo.svg`}
           alt="Grupo Permaneo"
           className="pm-brand-logo pm-hide-compact"
         />
@@ -309,6 +310,25 @@ export const Sidebar: React.FC = () => {
                 </strong>
               </div>
             </div>
+          </div>
+
+          <div style={{ marginTop: 10 }}>
+            <a
+              href={`${(import.meta.env.VITE_PORTAL_URL || 'https://permahub.com.br').replace(/\/+$/, '')}/dashboard`}
+              className="pm-side-btn"
+              title="Voltar ao Portal PermaHub"
+              style={{
+                width: '100%',
+                background: 'rgba(255, 255, 255, 0.06)',
+                border: '1px solid rgba(255, 255, 255, 0.12)',
+                color: '#E2E8F0',
+                textDecoration: 'none',
+                fontWeight: 600,
+              }}
+            >
+              <ArrowLeft size={15} />
+              <span className="pm-hide-compact">Voltar ao Portal</span>
+            </a>
           </div>
         </>
       )}

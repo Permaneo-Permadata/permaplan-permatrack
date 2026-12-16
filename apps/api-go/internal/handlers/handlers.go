@@ -227,7 +227,16 @@ func (a *API) Router() http.Handler {
 	// 3.7 Real-time SSE Hub (Cross-Space Isolated)
 	mux.HandleFunc("GET /api/events", a.requireSignedIn(a.handleEvents))
 
-	return a.withCORS(a.withBodyLimit(mux))
+	return a.withTrace(a.withCORS(a.withBodyLimit(mux)))
+}
+
+func (a *API) withTrace(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tc := ParseOrCreateTraceContext(r)
+		ctx := WithTraceContext(r.Context(), tc)
+		w.Header().Set("X-Trace-Id", tc.TraceID)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }
 
 func (a *API) withBodyLimit(next http.Handler) http.Handler {

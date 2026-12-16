@@ -291,10 +291,10 @@ func (a *API) issueSessionResponse(w http.ResponseWriter, r *http.Request, u *mo
 	})
 }
 
-func (a *API) verifyGoogleIDToken(ctx context.Context, credential string) (email string, name string, status int, err error) {
+func (a *API) verifyGoogleIDToken(ctx context.Context, credential string) (email string, name string, picture string, status int, err error) {
 	expectedClientID := a.getGoogleClientID()
 	if a.authMode == "production" && expectedClientID == "" {
-		return "", "", http.StatusServiceUnavailable, errors.New("GOOGLE_CLIENT_ID não configurado em produção")
+		return "", "", "", http.StatusServiceUnavailable, errors.New("GOOGLE_CLIENT_ID não configurado em produção")
 	}
 
 	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -308,28 +308,28 @@ func (a *API) verifyGoogleIDToken(ctx context.Context, credential string) (email
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, u, nil)
 	if err != nil {
-		return "", "", http.StatusUnauthorized, errors.New("falha ao montar validação OIDC Google")
+		return "", "", "", http.StatusUnauthorized, errors.New("falha ao montar validação OIDC Google")
 	}
 	httpClient := &http.Client{Timeout: 5 * time.Second}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return "", "", http.StatusUnauthorized, errors.New("falha de rede ao validar ID Token Google")
+		return "", "", "", http.StatusUnauthorized, errors.New("falha de rede ao validar ID Token Google")
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", "", http.StatusUnauthorized, errors.New("ID Token Google inválido ou expirado")
+		return "", "", "", http.StatusUnauthorized, errors.New("ID Token Google inválido ou expirado")
 	}
 
 	var payload map[string]any
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return "", "", http.StatusUnauthorized, errors.New("resposta OIDC Google inválida")
+		return "", "", "", http.StatusUnauthorized, errors.New("resposta OIDC Google inválida")
 	}
 
 	rawEmail, _ := payload["email"].(string)
 	email = models.NormalizeEmail(rawEmail)
 	if email == "" || !strings.Contains(email, "@") {
-		return "", "", http.StatusUnauthorized, errors.New("token Google sem e-mail válido")
+		return "", "", "", http.StatusUnauthorized, errors.New("token Google sem e-mail válido")
 	}
 
 	verified := false
@@ -340,18 +340,19 @@ func (a *API) verifyGoogleIDToken(ctx context.Context, credential string) (email
 		verified = strings.EqualFold(strings.TrimSpace(v), "true")
 	}
 	if !verified {
-		return "", "", http.StatusUnauthorized, errors.New("e-mail Google não verificado")
+		return "", "", "", http.StatusUnauthorized, errors.New("e-mail Google não verificado")
 	}
 
 	if expectedClientID != "" || a.authMode == "production" {
 		aud, _ := payload["aud"].(string)
 		if strings.TrimSpace(aud) != expectedClientID {
-			return "", "", http.StatusUnauthorized, errors.New("Client ID (aud) do token Google não corresponde a esta aplicação")
+			return "", "", "", http.StatusUnauthorized, errors.New("Client ID (aud) do token Google não corresponde a esta aplicação")
 		}
 	}
 
 	rawName, _ := payload["name"].(string)
-	return email, strings.TrimSpace(rawName), http.StatusOK, nil
+	rawPicture, _ := payload["picture"].(string)
+	return email, strings.TrimSpace(rawName), strings.TrimSpace(rawPicture), http.StatusOK, nil
 }
 
 func (a *API) handleGoogleAuth(w http.ResponseWriter, r *http.Request) {
@@ -371,13 +372,15 @@ func (a *API) handleGoogleAuth(w http.ResponseWriter, r *http.Request) {
 	displayName := strings.TrimSpace(req.Name)
 
 	var verifiedEmail string
+	var verifiedPicture string
 	if cred != "" {
-		tokEmail, tokName, status, err := a.verifyGoogleIDToken(r.Context(), cred)
+		tokEmail, tokName, tokPicture, status, err := a.verifyGoogleIDToken(r.Context(), cred)
 		if err != nil {
 			writeJSON(w, status, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
 		verifiedEmail = tokEmail
+		verifiedPicture = tokPicture
 		if tokName != "" {
 			displayName = tokName
 		}
@@ -414,6 +417,10 @@ func (a *API) handleGoogleAuth(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		mapStoreError(w, err)
 		return
+	}
+	if verifiedPicture != "" {
+		_ = a.store.UpdateUserAvatar(r.Context(), u.ID, verifiedPicture)
+		u.AvatarURL = verifiedPicture
 	}
 
 	a.issueSessionResponse(w, r, u)

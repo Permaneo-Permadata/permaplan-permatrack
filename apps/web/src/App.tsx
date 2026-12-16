@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { apiUrl } from './api/client';
 import {
   BarChart3,
   CalendarRange,
@@ -109,7 +110,7 @@ export const App: React.FC = () => {
     const connectSse = () => {
       if (unmounted) return;
       try {
-        es = new EventSource('/api/events');
+        es = new EventSource(apiUrl('/api/events'));
         es.onopen = () => {
           setSseStatus(true);
         };
@@ -182,6 +183,62 @@ export const App: React.FC = () => {
 
   // TELA PRINCIPAL DE LOGIN GOOGLE WORKSPACE (QUANDO DESLOGADO)
   if (!isAuthenticated) {
+    if (import.meta.env.VITE_SSO_ONLY === 'true') {
+      const portalBase = (
+        import.meta.env.VITE_PORTAL_URL || 'https://permahub.com.br'
+      ).replace(/\/+$/, '');
+      const ssoEntryUrl = `${portalBase}/modulos/perma-plan/entrar`;
+      if (!loadingInitial) {
+        window.location.replace(ssoEntryUrl);
+      }
+      return (
+        <div
+          style={{
+            minHeight: '100vh',
+            width: '100vw',
+            background: 'var(--bg-deep)',
+            display: 'grid',
+            placeItems: 'center',
+            padding: 24,
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: 420,
+              background: 'var(--surface)',
+              borderRadius: 16,
+              border: '1px solid var(--border)',
+              padding: '28px 26px',
+              textAlign: 'center',
+            }}
+          >
+            <img
+              src={`${import.meta.env.BASE_URL}brand/logo.svg`}
+              alt="Grupo Permaneo"
+              style={{ height: 32, marginBottom: 14 }}
+            />
+            <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6 }}>
+              {loadingInitial
+                ? 'Validando sessão do PermaPlan...'
+                : 'Redirecionando para autenticação no Portal PermaHub...'}
+            </div>
+            <p style={{ fontSize: 12.5, color: 'var(--muted)', marginBottom: 16 }}>
+              O acesso ao PermaPlan é autenticado automaticamente pela sua conta do Portal.
+            </p>
+            <a
+              href={ssoEntryUrl}
+              className="pm-btn pm-btn-primary"
+              style={{ textDecoration: 'none', width: '100%' }}
+            >
+              Continuar via Portal PermaHub
+            </a>
+          </div>
+          {renderToasts()}
+        </div>
+      );
+    }
+
     return (
       <div
         style={{

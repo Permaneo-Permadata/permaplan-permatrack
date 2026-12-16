@@ -1,35 +1,69 @@
 # syntax=docker/dockerfile:1
-FROM node:22-alpine AS builder
 
+# ==============================================================================
+# Stage 1: Build Frontend SPA (React 19 + Vite) sob BASE_PATH (/perma-plan/)
+# ==============================================================================
+FROM node:22-alpine AS web-builder
+
+ARG VITE_BASE_PATH="/perma-plan/"
+ARG VITE_PORTAL_URL="https://permahub.com.br"
+ARG VITE_SSO_ONLY="true"
 ARG VITE_GOOGLE_CLIENT_ID=""
-ENV VITE_GOOGLE_CLIENT_ID=${VITE_GOOGLE_CLIENT_ID}
 
-WORKDIR /app
+ENV VITE_BASE_PATH=${VITE_BASE_PATH} \
+    VITE_PORTAL_URL=${VITE_PORTAL_URL} \
+    VITE_SSO_ONLY=${VITE_SSO_ONLY} \
+    VITE_GOOGLE_CLIENT_ID=${VITE_GOOGLE_CLIENT_ID}
 
+WORKDIR /web
 COPY apps/web/package.json apps/web/package-lock.json* ./
 RUN npm ci
 
 COPY apps/web/ ./
 RUN npm run build
 
-FROM nginx:1.27-alpine AS runtime
+# ==============================================================================
+# Stage 2: Build Thin BFF Node.js (@permaneo-backoffice/sso-sdk privado)
+# ==============================================================================
+FROM node:22-alpine AS bff-builder
 
-ENV API_UPSTREAM_URL=http://api-go:8080
-ENV NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx/conf.d
+WORKDIR /bff
+COPY apps/bff-node/.npmrc apps/bff-node/package.json apps/bff-node/package-lock.json* ./
 
-COPY deploy/nginx.conf /etc/nginx/templates/default.conf.template
-COPY --from=builder /app/dist /usr/share/nginx/html
+RUN --mount=type=secret,id=npm_token \
+    sh -c 'export NODE_AUTH_TOKEN="$(cat /run/secrets/npm_token)"; \
+           if [ -z "$NODE_AUTH_TOKEN" ]; then echo "ERROR: npm_token secret is empty" >&2; exit 1; fi; \
+           if [ -f package-lock.json ]; then npm ci; else npm install; fi'
 
-RUN mkdir -p /var/cache/nginx /var/run /run /var/log/nginx /etc/nginx/templates && \
-    sed -i 's|/run/nginx.pid|/tmp/nginx.pid|g' /etc/nginx/nginx.conf && \
-    sed -i '/^user /d' /etc/nginx/nginx.conf && \
-    chown -R nginx:nginx /var/cache/nginx /var/run /run /var/log/nginx /etc/nginx/conf.d /etc/nginx/templates /usr/share/nginx/html
+COPY apps/bff-node/tsconfig.json ./
+COPY apps/bff-node/src ./src
+RUN npm run build && npm prune --omit=dev
 
-USER nginx
+# ==============================================================================
+# Stage 3: Runtime Non-Root (Thin BFF Node 22 + SPA dist)
+# ==============================================================================
+FROM node:22-alpine AS runtime
+
+RUN apk add --no-cache wget ca-certificates \
+    && adduser -D -u 10001 appuser
+
+WORKDIR /app
+COPY --chown=appuser:appuser --from=bff-builder /bff/package.json ./
+COPY --chown=appuser:appuser --from=bff-builder /bff/node_modules ./node_modules
+COPY --chown=appuser:appuser --from=bff-builder /bff/dist ./dist
+COPY --chown=appuser:appuser --from=web-builder /web/dist ./public
+
+USER appuser
+
+ENV NODE_ENV=production \
+    PORT=8080 \
+    BASE_PATH=/perma-plan \
+    STATIC_DIR=/app/public \
+    API_UPSTREAM_URL=http://api-go:8080
 
 EXPOSE 8080
 
-HEALTHCHECK --interval=15s --timeout=5s --start-period=5s --retries=3 \
-    CMD wget -qO- http://127.0.0.1:8080/ || exit 1
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
+    CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1
 
-CMD ["nginx", "-g", "daemon off;"]
+CMD ["node", "dist/index.js"]

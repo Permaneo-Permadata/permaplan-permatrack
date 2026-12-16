@@ -91,6 +91,7 @@ func (c *IAClient) JustifyWorklog(ctx context.Context, cand db.WorklogCandidate,
 		req, reqErr := http.NewRequestWithContext(reqCtx, http.MethodPost, c.baseURL+"/v1/justify-worklog", bytes.NewReader(rawBody))
 		if reqErr == nil {
 			req.Header.Set("Content-Type", "application/json")
+			InjectOutboundTraceAndCloudRunAuth(reqCtx, req, c.baseURL)
 			resp, doErr := c.httpClient.Do(req)
 			if doErr == nil {
 				defer resp.Body.Close()
@@ -265,6 +266,7 @@ func (c *IAClient) CopilotAsk(ctx context.Context, spaceKey, question string, fl
 	if rawBody, err := json.Marshal(payload); err == nil {
 		if req, reqErr := http.NewRequestWithContext(reqCtx, http.MethodPost, c.baseURL+"/v1/copilot-ask", bytes.NewReader(rawBody)); reqErr == nil {
 			req.Header.Set("Content-Type", "application/json")
+			InjectOutboundTraceAndCloudRunAuth(reqCtx, req, c.baseURL)
 			if resp, doErr := c.httpClient.Do(req); doErr == nil {
 				defer resp.Body.Close()
 				if resp.StatusCode >= 200 && resp.StatusCode < 300 {
@@ -406,6 +408,7 @@ func (c *IAClient) FetchWorkspaceDirectory(ctx context.Context) (*WorkspaceSyncP
 	if err != nil {
 		return nil, err
 	}
+	InjectOutboundTraceAndCloudRunAuth(reqCtx, req, c.baseURL)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -464,6 +467,7 @@ func (c *IAClient) PlanEpicWBS(ctx context.Context, spaceKey, title, description
 	if rawBody, err := json.Marshal(payload); err == nil {
 		if req, reqErr := http.NewRequestWithContext(reqCtx, http.MethodPost, c.baseURL+"/v1/plan/breakdown-epic", bytes.NewReader(rawBody)); reqErr == nil {
 			req.Header.Set("Content-Type", "application/json")
+			InjectOutboundTraceAndCloudRunAuth(reqCtx, req, c.baseURL)
 			if resp, doErr := c.httpClient.Do(req); doErr == nil {
 				defer resp.Body.Close()
 				if resp.StatusCode >= 200 && resp.StatusCode < 300 {
@@ -558,6 +562,7 @@ func (c *IAClient) PredictSLARisk(ctx context.Context, spaceKey string, items []
 	if rawBody, err := json.Marshal(payload); err == nil {
 		if req, reqErr := http.NewRequestWithContext(reqCtx, http.MethodPost, c.baseURL+"/v1/predict/sla-risk", bytes.NewReader(rawBody)); reqErr == nil {
 			req.Header.Set("Content-Type", "application/json")
+			InjectOutboundTraceAndCloudRunAuth(reqCtx, req, c.baseURL)
 			if resp, doErr := c.httpClient.Do(req); doErr == nil {
 				defer resp.Body.Close()
 				if resp.StatusCode >= 200 && resp.StatusCode < 300 {

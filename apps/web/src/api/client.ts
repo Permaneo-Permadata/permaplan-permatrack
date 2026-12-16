@@ -29,6 +29,12 @@ import type {
 import { getTodayBrtYmd } from '../utils/format';
 import { FALLBACK_PRIORITIES } from './fallbackData';
 
+export function apiUrl(path: string): string {
+  const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  return `${base}${cleanPath}`;
+}
+
 export class ApiError extends Error {
   status: number;
 
@@ -107,7 +113,11 @@ export function clearApiSession() {
   currentHeaderUserId = '';
   localStorage.removeItem('permaplan_token');
   localStorage.removeItem('permaplan_user_id');
-  localStorage.setItem('permaplan_logged_out', '1');
+  if (import.meta.env.VITE_SSO_ONLY === 'true') {
+    localStorage.removeItem('permaplan_logged_out');
+  } else {
+    localStorage.setItem('permaplan_logged_out', '1');
+  }
 }
 
 export function normalizeWorkItem(raw: Partial<WorkItem>): WorkItem {
@@ -182,7 +192,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     headers['Content-Type'] = 'application/json';
   }
 
-  const res = await fetch(path, {
+  const res = await fetch(apiUrl(path), {
     ...init,
     credentials: 'include',
     headers: {

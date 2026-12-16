@@ -5,6 +5,14 @@ on:
     branches: [main, develop]
   pull_request:
     branches: [main, develop]
+  workflow_dispatch: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   secrets-scan:
@@ -19,6 +27,19 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  migrations-verify:
+    name: Migrations Verify (Offline)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify migrations
+        run: node scripts/cd-migrate.mjs verify
 
   api-go:
     name: Backend Go 1.26 (Vet + Test + Build)
@@ -61,8 +82,42 @@ jobs:
       - name: Run Pytest
         run: uv run pytest -v
 
+  bff-node:
+    name: Thin BFF Node 22 + SSO-SDK (Typecheck + Build + Test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/bff-node
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/bff-node/package-lock.json
+      - name: Exige NODE_AUTH_TOKEN
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::error::NODE_AUTH_TOKEN ausente: configure o secret NODE_AUTH_TOKEN no repositório"
+            exit 1
+          fi
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
+      - name: Install dependencies
+        run: npm ci
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Build
+        run: npm run build
+      - name: Run SSO Unit Tests
+        run: npm test
+
   web:
-    name: Frontend React 19 + TS (Typecheck + Build)
+    name: Frontend React 19 + TS (Typecheck + Build /perma-plan/)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -80,13 +135,17 @@ jobs:
         run: npm ci
       - name: TypeScript Check
         run: npx tsc --noEmit
-      - name: Vite Production Build
+      - name: Vite Production Build (/perma-plan/)
+        env:
+          VITE_BASE_PATH: /perma-plan/
+          VITE_PORTAL_URL: https://permahub.com.br
+          VITE_SSO_ONLY: "true"
         run: npm run build
 
   e2e-full-stack:
     name: E2E Full-Stack Cross-Platform (Ubuntu)
     runs-on: ubuntu-latest
-    needs: [api-go, ia-permatrack, web]
+    needs: [api-go, ia-permatrack, bff-node, web, migrations-verify]
     steps:
       - name: Checkout
         uses: actions/checkout@v4

@@ -347,18 +347,21 @@ th {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 24px;
-  gap: 14px;
+  flex-wrap: nowrap;
+  padding: 8px 18px;
+  gap: 10px;
   flex-shrink: 0;
   z-index: 15;
+  overflow: hidden;
 }
 
 .pm-topbar-left {
   display: flex;
   align-items: center;
-  gap: 12px;
-  flex: 1;
-  min-width: 0;
+  gap: 10px;
+  flex: 1 1 180px;
+  min-width: 140px;
+  max-width: 380px;
 }
 
 .pm-space-select {
@@ -422,8 +425,22 @@ th {
 .pm-topbar-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+@media (max-width: 1440px) {
+  .pm-topbar .pm-hide-compact {
+    display: none !important;
+  }
+  .pm-topbar .pm-btn {
+    padding: 0 10px;
+  }
+  .pm-topbar .pm-btn-icon {
+    padding: 0;
+  }
 }
 
 /* ==================== BUTTONS & INPUTS (CLEAN FEEDZ + PERMANEO) ==================== */

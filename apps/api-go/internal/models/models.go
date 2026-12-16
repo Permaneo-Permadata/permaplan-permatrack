@@ -25,6 +25,7 @@ type User struct {
 	Area         string `json:"area"`
 	Role         string `json:"role"`
 	Active       bool   `json:"active"`
+	AvatarURL    string `json:"avatar_url"`
 	IsMainAdmin  bool   `json:"is_main_admin"`
 	CreatedAt    string `json:"created_at"`
 	PasswordHash string `json:"-"`

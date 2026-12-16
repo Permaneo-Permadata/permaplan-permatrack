@@ -1,0 +1,171 @@
+name: CD — Produção (Migrations → Deploy Cloud Run)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+concurrency:
+  group: cd-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  migrate:
+    name: 1. Migrations (Supabase Postgres)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    outputs:
+      applied_count: ${{ steps.apply.outputs.applied_count }}
+      applied_files: ${{ steps.apply.outputs.applied_files }}
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Autenticação Google Cloud (Workload Identity Federation)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.CD_SERVICE_ACCOUNT }}
+
+      - name: Obter secrets do Secret Manager
+        id: secrets
+        uses: google-github-actions/get-secretmanager-secrets@v2
+        with:
+          secrets: |-
+            DATABASE_URL:${{ vars.GCP_PROJECT_ID }}/${{ vars.DB_MIGRATION_SECRET }}
+            SUPABASE_CA_CERT:${{ vars.GCP_PROJECT_ID }}/${{ vars.DB_CA_SECRET }}
+
+      - name: Instalar driver Postgres temporário
+        run: npm install --prefix /tmp/cd-migrate --no-save pg@8.16.0
+
+      - name: Aplicar migrations pendentes
+        id: apply
+        env:
+          DATABASE_URL: ${{ steps.secrets.outputs.DATABASE_URL }}
+          SUPABASE_CA_CERT: ${{ steps.secrets.outputs.SUPABASE_CA_CERT }}
+          CD_ORIGIN: cd:github:${{ github.run_id }}
+          CD_COMMIT_SHA: ${{ github.sha }}
+        run: NODE_PATH=/tmp/cd-migrate/node_modules node scripts/cd-migrate.mjs apply
+
+  build-and-deploy:
+    name: 2. Build & Deploy (Cloud Run: IA + API Go + Thin BFF Web)
+    needs: migrate
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 25
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Autenticação Google Cloud (Workload Identity Federation)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.CD_SERVICE_ACCOUNT }}
+
+      - name: Setup Google Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Extrair metadados do commit
+        id: meta
+        run: echo "short_sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Obter token de acesso para Artifact Registry
+        id: ar-token
+        run: |
+          TOKEN=$(gcloud auth print-access-token)
+          echo "::add-mask::${TOKEN}"
+          echo "token=${TOKEN}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login no Artifact Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ vars.GCP_REGION }}-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.ar-token.outputs.token }}
+
+      - name: Build & Push — permaplan-ia
+        id: build-ia
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile.ia-permatrack
+          push: true
+          tags: ${{ vars.ARTIFACT_REPO_BASE }}/permahub-modulo-permaplan-ia:cd-${{ steps.meta.outputs.short_sha }}
+          cache-from: type=gha,scope=permaplan-ia
+          cache-to: type=gha,mode=max,scope=permaplan-ia
+
+      - name: Build & Push — permaplan-api
+        id: build-api
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile.api-go
+          push: true
+          tags: ${{ vars.ARTIFACT_REPO_BASE }}/permahub-modulo-permaplan-api:cd-${{ steps.meta.outputs.short_sha }}
+          cache-from: type=gha,scope=permaplan-api
+          cache-to: type=gha,mode=max,scope=permaplan-api
+
+      - name: Build & Push — permaplan-web (Thin BFF + SPA)
+        id: build-web
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile.web
+          push: true
+          tags: ${{ vars.ARTIFACT_REPO_BASE }}/permahub-modulo-permaplan-web:cd-${{ steps.meta.outputs.short_sha }}
+          build-args: |
+            VITE_BASE_PATH=/perma-plan/
+            VITE_PORTAL_URL=https://permahub.com.br
+            VITE_SSO_ONLY=true
+          secrets: |
+            "npm_token=${{ secrets.NODE_AUTH_TOKEN }}"
+          cache-from: type=gha,scope=permaplan-web
+          cache-to: type=gha,mode=max,scope=permaplan-web
+
+      - name: Deploy Cloud Run — IA, API Go e Thin BFF Web
+        run: |
+          gcloud run deploy permahub-modulo-permaplan-ia \
+            --project="${{ vars.GCP_PROJECT_ID }}" \
+            --region="${{ vars.GCP_REGION }}" \
+            --image="${{ vars.ARTIFACT_REPO_BASE }}/permahub-modulo-permaplan-ia@${{ steps.build-ia.outputs.digest }}" \
+            --quiet
+
+          gcloud run deploy permahub-modulo-permaplan-api \
+            --project="${{ vars.GCP_PROJECT_ID }}" \
+            --region="${{ vars.GCP_REGION }}" \
+            --image="${{ vars.ARTIFACT_REPO_BASE }}/permahub-modulo-permaplan-api@${{ steps.build-api.outputs.digest }}" \
+            --quiet
+
+          gcloud run deploy permahub-modulo-permaplan-web \
+            --project="${{ vars.GCP_PROJECT_ID }}" \
+            --region="${{ vars.GCP_REGION }}" \
+            --image="${{ vars.ARTIFACT_REPO_BASE }}/permahub-modulo-permaplan-web@${{ steps.build-web.outputs.digest }}" \
+            --quiet
+
+      - name: Smoke Check
+        run: |
+          SMOKE_URL="${{ vars.SMOKE_CHECK_URL }}"
+          HTTP_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 20 "${SMOKE_URL}")
+          echo "Smoke Check ${SMOKE_URL} -> HTTP ${HTTP_STATUS}"
+          if [ "$HTTP_STATUS" -ge 200 ] && [ "$HTTP_STATUS" -lt 400 ]; then
+            echo "- **Smoke Check**: ✅ HTTP ${HTTP_STATUS} em \`${SMOKE_URL}\`" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::Smoke check falhou com HTTP ${HTTP_STATUS}"
+            exit 1
+          fi

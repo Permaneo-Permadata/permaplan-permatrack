@@ -10,6 +10,7 @@ export interface User {
   area: string;
   role: Role;
   active?: boolean;
+  avatar_url?: string;
   is_main_admin?: boolean;
 }
 

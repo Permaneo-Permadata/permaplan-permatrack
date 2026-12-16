@@ -15,6 +15,7 @@ import {
   Settings2,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
+import { UserAvatar } from './UserAvatar';
 import type {
   ItemType,
   KanbanGroupBy,
@@ -25,7 +26,6 @@ import type {
 import {
   canCustomizeSpaceRole,
   formatHours,
-  getAvatarColor,
   getPredictiveSlaRisk,
   getPriorityMeta,
   getSemanticStatusTheme,
@@ -132,20 +132,23 @@ const KanbanCardItem: React.FC<{
             minWidth: 0,
           }}
         >
-          <span
-            className="pm-avatar"
+          <UserAvatar
+            name={item.assignee_name}
+            initials={item.assignee_initials}
+            avatarUrl={
+              useAppStore
+                .getState()
+                .usersDirectory.find((u) => u.id === item.assignee_id)
+                ?.avatar_url
+            }
+            size={20}
+            fontSize={8.5}
             style={{
-              width: 20,
-              height: 20,
-              fontSize: 8.5,
-              background: getAvatarColor(item.assignee_initials),
               border: 'none',
               boxShadow: 'none',
               pointerEvents: 'none',
             }}
-          >
-            {item.assignee_initials}
-          </span>
+          />
           <span
             style={{
               fontSize: 11,
@@ -766,17 +769,13 @@ export const KanbanView: React.FC = () => {
                   }
                   title={`${u.name} (${u.initials}) — Clique para filtrar`}
                 >
-                  <span
-                    className="pm-avatar"
-                    style={{
-                      width: 26,
-                      height: 26,
-                      fontSize: 10,
-                      background: getAvatarColor(u.initials),
-                    }}
-                  >
-                    {u.initials}
-                  </span>
+                  <UserAvatar
+                    name={u.name}
+                    initials={u.initials}
+                    avatarUrl={u.avatar_url}
+                    size={26}
+                    fontSize={10}
+                  />
                 </button>
               );
             })}

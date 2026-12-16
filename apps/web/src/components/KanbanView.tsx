@@ -1139,6 +1139,35 @@ export const KanbanView: React.FC = () => {
                       onReorderColumn={handleReorderColumn}
                     />
                   ))}
+
+                  {canCustomizeSpace && laneIdx === 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setNewStatusModalOpen(true, null)}
+                      title="Adicionar nova coluna / etapa ao quadro Kanban"
+                      style={{
+                        flex: '0 0 210px',
+                        minHeight: 160,
+                        borderRadius: 12,
+                        border: '2px dashed var(--border)',
+                        background: 'transparent',
+                        color: 'var(--muted)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 8,
+                        cursor: 'pointer',
+                        fontFamily: 'inherit',
+                        fontSize: 12.5,
+                        fontWeight: 700,
+                        padding: 16,
+                      }}
+                    >
+                      <Plus size={20} />
+                      <span>Adicionar Coluna</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>

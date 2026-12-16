@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   CheckSquare,
   Code,
+  Download,
   Flag,
   GitMerge,
   GitPullRequest,
@@ -20,11 +21,13 @@ import {
   History,
   Italic,
   MessageSquare,
+  Paperclip,
   Plus,
   Quote,
   Send,
   Sparkles,
   Trash2,
+  Upload,
   X,
   XCircle,
 } from 'lucide-react';
@@ -43,6 +46,7 @@ import type {
   LedgerEvent,
   Priority,
   WorkItem,
+  WorkItemAttachment,
 } from '../types/contract';
 import {
   canCustomizeSpaceRole,
@@ -236,6 +240,9 @@ export const TicketDrawer: React.FC = () => {
     localItem || null
   );
   const [comments, setComments] = useState<Comment[]>([]);
+  const [attachments, setAttachments] = useState<WorkItemAttachment[]>([]);
+  const [uploadingAtt, setUploadingAtt] = useState(false);
+  const attInputRef = useRef<HTMLInputElement | null>(null);
   const [ledger, setLedger] = useState<LedgerEvent[]>([]);
   const [subtasks, setSubtasks] = useState<WorkItem[]>([]);
 
@@ -288,10 +295,19 @@ export const TicketDrawer: React.FC = () => {
     if (isOfflineFallback) {
       setComments(FALLBACK_COMMENTS[targetId] || []);
       setLedger(FALLBACK_LEDGER[targetId] || []);
+      setAttachments([]);
       return;
     }
 
     let cancelled = false;
+    api
+      .listAttachments(targetId)
+      .then((atts) => {
+        if (!cancelled) setAttachments(atts);
+      })
+      .catch(() => {
+        if (!cancelled) setAttachments([]);
+      });
     api
       .getItemDetail(targetId)
       .then((res) => {
@@ -1290,6 +1306,175 @@ export const TicketDrawer: React.FC = () => {
                 </div>
               </div>
             )}
+
+            {/* Bloco de Anexos (v4.2 · Upload até 10 MB, Download & Exclusão) */}
+            <div className="pm-card" style={{ padding: 14, marginBottom: 18 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  marginBottom: 10,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                  <Paperclip size={15} color="#6467C1" />
+                  <span style={{ fontSize: 13, fontWeight: 700 }}>
+                    Anexos ({attachments.length})
+                  </span>
+                </div>
+                <div>
+                  <input
+                    ref={attInputRef}
+                    type="file"
+                    multiple
+                    style={{ display: 'none' }}
+                    onChange={async (e) => {
+                      const files = Array.from(e.target.files || []);
+                      if (files.length === 0) return;
+                      if (isOfflineFallback) {
+                        pushToast('Anexos disponíveis com o backend conectado.', 'warning');
+                        return;
+                      }
+                      setUploadingAtt(true);
+                      try {
+                        for (const f of files) {
+                          const created = await api.uploadAttachment(item.id, f);
+                          setAttachments((prev) => [created, ...prev]);
+                        }
+                        pushToast(`${files.length} anexo(s) salvo(s)!`, 'success');
+                      } catch (err) {
+                        pushToast(
+                          err instanceof Error ? err.message : 'Erro ao anexar arquivo',
+                          'error'
+                        );
+                      } finally {
+                        setUploadingAtt(false);
+                        if (attInputRef.current) attInputRef.current.value = '';
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingAtt}
+                    className="pm-btn pm-btn-sm"
+                    onClick={() => attInputRef.current?.click()}
+                  >
+                    <Upload size={13} />
+                    <span>{uploadingAtt ? 'Enviando...' : 'Anexar arquivo'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {attachments.length === 0 ? (
+                <div
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={async (e) => {
+                    e.preventDefault();
+                    const files = Array.from(e.dataTransfer.files || []);
+                    if (files.length === 0 || isOfflineFallback) return;
+                    setUploadingAtt(true);
+                    try {
+                      for (const f of files) {
+                        const created = await api.uploadAttachment(item.id, f);
+                        setAttachments((prev) => [created, ...prev]);
+                      }
+                      pushToast(`${files.length} anexo(s) salvo(s)!`, 'success');
+                    } catch (err) {
+                      pushToast(
+                        err instanceof Error ? err.message : 'Erro ao anexar arquivo',
+                        'error'
+                      );
+                    } finally {
+                      setUploadingAtt(false);
+                    }
+                  }}
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 9,
+                    border: '1.5px dashed var(--border)',
+                    background: 'var(--bg-deep)',
+                    color: 'var(--muted)',
+                    fontSize: 12,
+                    textAlign: 'center',
+                    cursor: 'pointer',
+                  }}
+                  onClick={() => attInputRef.current?.click()}
+                >
+                  Arraste arquivos aqui ou clique em <strong>Anexar arquivo</strong> (até 10 MB por arquivo).
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {attachments.map((att) => (
+                    <div
+                      key={att.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        padding: '7px 10px',
+                        borderRadius: 8,
+                        border: '1px solid var(--border)',
+                        background: 'var(--bg-deep)',
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div
+                          style={{
+                            fontSize: 12.5,
+                            fontWeight: 600,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                          title={att.filename}
+                        >
+                          {att.filename}
+                        </div>
+                        <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                          {(att.size_bytes / 1024).toFixed(1)} KB · {att.uploaded_by_name || 'Usuário'}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <a
+                          href={api.getAttachmentDownloadUrl(att.id)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="pm-btn pm-btn-icon pm-btn-xs"
+                          title="Baixar anexo"
+                        >
+                          <Download size={13} />
+                        </a>
+                        <button
+                          type="button"
+                          className="pm-btn pm-btn-icon pm-btn-xs"
+                          style={{ color: '#DC4C4C' }}
+                          title="Remover anexo"
+                          onClick={async () => {
+                            try {
+                              await api.deleteAttachment(att.id);
+                              setAttachments((prev) =>
+                                prev.filter((x) => x.id !== att.id)
+                              );
+                              pushToast('Anexo removido.', 'info');
+                            } catch (err) {
+                              pushToast(
+                                err instanceof Error ? err.message : 'Erro ao remover anexo',
+                                'error'
+                              );
+                            }
+                          }}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
 
             {/* Bloco Colapsável F5: Automação Dev / Webhook PR & Agent Run */}
             <details

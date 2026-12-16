@@ -116,12 +116,39 @@ export interface CustomFieldDef {
   show_in_ticket: boolean;
 }
 
+export interface SpaceMemberInput {
+  email: string;
+  name?: string;
+  space_role: 'space_admin' | 'editor' | 'user';
+}
+
+export interface SpaceWorkflowConfig {
+  space_key: string;
+  require_assignee_on_active: boolean;
+  require_note_on_blocked: boolean;
+  enforce_wip_limit: boolean;
+  updated_at?: string;
+}
+
+export interface WorkItemAttachment {
+  id: string;
+  item_id: string;
+  space_key: string;
+  filename: string;
+  content_type: string;
+  size_bytes: number;
+  uploaded_by_id: string;
+  uploaded_by_name: string;
+  created_at: string;
+}
+
 export interface SpaceSchema {
   space: Space;
   my_role?: SpaceRole;
   statuses: StatusDef[];
   priorities: PriorityDef[];
   custom_fields: CustomFieldDef[];
+  workflow?: SpaceWorkflowConfig;
 }
 
 export type ItemType = 'Epic' | 'Task' | 'Story' | 'Bug' | 'Sub-task';
@@ -485,6 +512,7 @@ export type ViewMode =
   | 'grid'
   | 'project'
   | 'permatrack'
+  | 'space_settings'
   | 'admin';
 export type KanbanGroupBy = 'none' | 'epic' | 'assignee' | 'area';
 export type GanttZoom = 'today' | 'weeks' | 'months' | 'quarters';

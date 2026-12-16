@@ -302,12 +302,12 @@ func (a *API) verifyGoogleIDToken(ctx context.Context, credential string) (email
 	if a.jwks != nil && strings.Count(trimmedCred, ".") == 2 {
 		jEmail, jName, jErr := a.jwks.VerifyIDToken(ctx, trimmedCred, expectedClientID, a.nowFn())
 		if jErr == nil {
-			return jEmail, jName, http.StatusOK, nil
+			return jEmail, jName, "", http.StatusOK, nil
 		}
 		// Reject immediately on explicit cryptographic/claim validation errors;
 		// only fall back to Google tokeninfo if JWKS fetch/key lookup failed.
 		if errors.Is(jErr, errJWTInvalidToken) {
-			return "", "", http.StatusUnauthorized, jErr
+			return "", "", "", http.StatusUnauthorized, jErr
 		}
 	}
 

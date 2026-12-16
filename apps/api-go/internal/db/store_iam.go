@@ -363,9 +363,9 @@ func (s *Store) ListSpacesForUser(ctx context.Context, u *models.User) ([]models
 	return out, nil
 }
 
-// CreateSpace creates a new isolated Space populated with the 7 Default Statuses and 3 Default Priorities,
-// and optionally pre-delegates ownerEmail as active space_admin (Co-Owner).
-func (s *Store) CreateSpace(ctx context.Context, actor *models.User, key, name, description, ownerEmail, ownerName string) (*models.Space, error) {
+// CreateSpace creates a new isolated Space populated with the 7 Default Statuses and 3 Default Priorities.
+// Creator (actor) is always the automatic Owner/Admin, and optional extraMembers may be added during creation.
+func (s *Store) CreateSpace(ctx context.Context, actor *models.User, key, name, description, ownerEmail, ownerName string, extraMembers ...models.SpaceMemberInput) (*models.Space, error) {
 	if actor == nil || !models.IsMainAdminEmail(actor.Email) {
 		return nil, fmt.Errorf("%w: somente Main Admins podem criar espaços", ErrForbidden)
 	}
@@ -421,18 +421,45 @@ func (s *Store) CreateSpace(ctx context.Context, actor *models.User, key, name, 
 	}
 
 	coOwners := []string{}
-	if ownerEmail != "" && !models.IsMainAdminEmail(ownerEmail) {
-		ownerUser, err := s.ensureActiveUserTx(ctx, tx, ownerEmail, ownerName, name, "manager", nowStr)
+	seenEmails := map[string]bool{}
+	creatorEmail := models.NormalizeEmail(actor.Email)
+	seenEmails[creatorEmail] = true
+
+	addMemberTx := func(rawEmail, rawName, rawRole string) error {
+		em := models.NormalizeEmail(rawEmail)
+		if em == "" || !strings.Contains(em, "@") || seenEmails[em] || models.IsMainAdminEmail(em) {
+			return nil
+		}
+		seenEmails[em] = true
+		role := strings.ToLower(strings.TrimSpace(rawRole))
+		if role != "space_admin" && role != "editor" && role != "user" {
+			role = "user"
+		}
+		u, err := s.ensureActiveUserTx(ctx, tx, em, rawName, name, "edit", nowStr)
 		if err != nil {
+			return err
+		}
+		insMem := s.rebind(`INSERT INTO space_memberships (id, space_key, user_email, space_role, granted_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+		if _, err := tx.ExecContext(ctx, insMem, shortID("sm"), key, em, role, creatorEmail, nowStr, nowStr); err != nil {
+			return err
+		}
+		audQ := s.rebind(`INSERT INTO rbac_audit_log (id, actor_id, actor_name, target_user_id, target_user_name, action, old_value, new_value, details, created_at) VALUES (?, ?, ?, ?, ?, 'space_member_added', '', ?, ?, ?)`)
+		_, _ = tx.ExecContext(ctx, audQ, shortID("aud"), actor.ID, actor.Name, u.ID, u.Name, role, fmt.Sprintf("Membro (%s) adicionado na criação do espaço %s", role, key), nowStr)
+		if role == "space_admin" {
+			coOwners = append(coOwners, em)
+		}
+		return nil
+	}
+
+	if ownerEmail != "" {
+		if err := addMemberTx(ownerEmail, ownerName, "space_admin"); err != nil {
 			return nil, err
 		}
-		insMem := s.rebind(`INSERT INTO space_memberships (id, space_key, user_email, space_role, granted_by, created_at, updated_at) VALUES (?, ?, ?, 'space_admin', ?, ?, ?)`)
-		if _, err := tx.ExecContext(ctx, insMem, shortID("sm"), key, ownerEmail, models.NormalizeEmail(actor.Email), nowStr, nowStr); err != nil {
+	}
+	for _, m := range extraMembers {
+		if err := addMemberTx(m.Email, m.Name, m.SpaceRole); err != nil {
 			return nil, err
 		}
-		audQ := s.rebind(`INSERT INTO rbac_audit_log (id, actor_id, actor_name, target_user_id, target_user_name, action, old_value, new_value, details, created_at) VALUES (?, ?, ?, ?, ?, 'space_owner_delegated', '', 'space_admin', ?, ?)`)
-		_, _ = tx.ExecContext(ctx, audQ, shortID("aud"), actor.ID, actor.Name, ownerUser.ID, ownerUser.Name, fmt.Sprintf("Co-Owner (space_admin) delegado na criação do espaço %s", key), nowStr)
-		coOwners = append(coOwners, ownerEmail)
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -935,12 +962,17 @@ func (s *Store) GetSpaceSchemaForRole(ctx context.Context, spaceKey, myRole stri
 	if err != nil {
 		return nil, err
 	}
+	wfCfg, err := s.GetSpaceWorkflowConfig(ctx, sp.Key)
+	if err != nil {
+		return nil, err
+	}
 	return &models.SpaceSchema{
 		Space:        *sp,
 		MyRole:       myRole,
 		Statuses:     statuses,
 		Priorities:   priorities,
 		CustomFields: cfields,
+		Workflow:     wfCfg,
 	}, nil
 }
 

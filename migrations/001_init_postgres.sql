@@ -269,4 +269,29 @@ create table if not exists org_group_members (
 
 create index if not exists org_group_members_user_id_idx on org_group_members (user_id);
 
+-- 15. Work Item Attachments (v4.2)
+create table if not exists work_item_attachments (
+    id text primary key,
+    item_id text not null references work_items(id) on delete cascade,
+    space_key text not null,
+    filename text not null,
+    content_type text not null default 'application/octet-stream',
+    size_bytes bigint not null default 0,
+    data bytea not null,
+    uploaded_by_id text not null default '',
+    uploaded_by_name text not null default '',
+    created_at timestamptz not null default now()
+);
+
+create index if not exists work_item_attachments_item_idx on work_item_attachments (item_id, created_at desc);
+
+-- 16. Space Workflow Rules (v4.2)
+create table if not exists space_workflow_rules (
+    space_key text primary key references spaces(key) on delete cascade,
+    require_assignee_on_active boolean not null default false,
+    require_note_on_blocked boolean not null default true,
+    enforce_wip_limit boolean not null default false,
+    updated_at timestamptz not null default now()
+);
+
 commit;

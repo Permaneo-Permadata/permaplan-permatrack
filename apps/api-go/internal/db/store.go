@@ -486,6 +486,28 @@ CREATE TABLE IF NOT EXISTS org_group_members (
     PRIMARY KEY (group_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS org_group_members_user_id_idx ON org_group_members(user_id);
+
+CREATE TABLE IF NOT EXISTS work_item_attachments (
+    id TEXT PRIMARY KEY,
+    item_id TEXT NOT NULL REFERENCES work_items(id) ON DELETE CASCADE,
+    space_key TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+    size_bytes INTEGER NOT NULL DEFAULT 0,
+    data BLOB NOT NULL,
+    uploaded_by_id TEXT NOT NULL DEFAULT '',
+    uploaded_by_name TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS work_item_attachments_item_idx ON work_item_attachments(item_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS space_workflow_rules (
+    space_key TEXT PRIMARY KEY REFERENCES spaces(key) ON DELETE CASCADE,
+    require_assignee_on_active INTEGER NOT NULL DEFAULT 0,
+    require_note_on_blocked INTEGER NOT NULL DEFAULT 1,
+    enforce_wip_limit INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
 `
 	if _, err := s.db.ExecContext(ctx, ddl); err != nil {
 		return err
@@ -1791,6 +1813,7 @@ func (s *Store) UpdateWorkItem(ctx context.Context, actor *models.User, itemIDOr
 		}
 		validatedPriority = &resolvedPrio
 	}
+	wfCfg, _ := s.GetSpaceWorkflowConfig(ctx, spaceKey)
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -1852,6 +1875,22 @@ func (s *Store) UpdateWorkItem(ctx context.Context, actor *models.User, itemIDOr
 		}
 		if stDef.RequiresNote && noteStr == "" {
 			return nil, ErrNoteRequired
+		}
+		if wfCfg.RequireAssigneeOnActive && (stDef.SLABehavior == "active" || stDef.SLABehavior == "review") {
+			effAssignee := curAssignee
+			if p.AssigneeID != nil {
+				effAssignee = strings.TrimSpace(*p.AssigneeID)
+			}
+			if effAssignee == "" {
+				return nil, fmt.Errorf("%w: regra de workflow exige um responsável definido antes de mover para '%s'", ErrInvalidInput, stDef.Label)
+			}
+		}
+		if wfCfg.EnforceWIPLimit && stDef.WIPLimit > 0 {
+			var activeCount int
+			cntQ := s.rebind(`SELECT COUNT(*) FROM work_items WHERE space_key = ? AND status = ? AND id <> ? AND archived_at IS NULL`)
+			if err := tx.QueryRowContext(ctx, cntQ, spaceKey, targetKey, realID).Scan(&activeCount); err == nil && activeCount >= stDef.WIPLimit {
+				return nil, fmt.Errorf("%w: regra de workflow — limite WIP (%d) atingido na coluna '%s'", ErrConflict, stDef.WIPLimit, stDef.Label)
+			}
 		}
 		if stDef.RequiresNote {
 			curBlockedReason = noteStr

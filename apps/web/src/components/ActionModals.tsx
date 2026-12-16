@@ -1203,6 +1203,8 @@ export const CreateSpaceModal: React.FC = () => {
   const isOpen = useAppStore((s) => s.isCreateSpaceModalOpen);
   const setOpen = useAppStore((s) => s.setCreateSpaceModalOpen);
   const createSpace = useAppStore((s) => s.createSpace);
+  const currentUser = useAppStore((s) => s.currentUser);
+  const usersDirectory = useAppStore((s) => s.usersDirectory);
 
   const dlgRef = useRef<HTMLDialogElement | null>(null);
   const titleId = useId();
@@ -1211,8 +1213,11 @@ export const CreateSpaceModal: React.FC = () => {
   const [spaceKey, setSpaceKey] = useState('');
   const [keyManuallyEdited, setKeyManuallyEdited] = useState(false);
   const [description, setDescription] = useState('');
-  const [ownerEmail, setOwnerEmail] = useState('');
-  const [ownerName, setOwnerName] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<'space_admin' | 'editor' | 'user'>('editor');
+  const [extraMembers, setExtraMembers] = useState<
+    { email: string; name?: string; space_role: 'space_admin' | 'editor' | 'user' }[]
+  >([]);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -1223,8 +1228,9 @@ export const CreateSpaceModal: React.FC = () => {
       setSpaceKey('');
       setKeyManuallyEdited(false);
       setDescription('');
-      setOwnerEmail('');
-      setOwnerName('');
+      setInviteEmail('');
+      setInviteRole('editor');
+      setExtraMembers([]);
       if (!dlg.open) dlg.showModal();
     } else if (dlg.open) {
       dlg.close();
@@ -1244,6 +1250,19 @@ export const CreateSpaceModal: React.FC = () => {
     }
   };
 
+  const handleAddExtraPerson = () => {
+    const em = inviteEmail.trim().toLowerCase();
+    if (!em || !em.includes('@')) return;
+    if (em === (currentUser.email || '').toLowerCase()) return;
+    if (extraMembers.some((m) => m.email === em)) return;
+    const found = usersDirectory.find((u) => u.email.toLowerCase() === em);
+    setExtraMembers((prev) => [
+      ...prev,
+      { email: em, name: found?.name, space_role: inviteRole },
+    ]);
+    setInviteEmail('');
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !spaceKey.trim()) return;
@@ -1252,8 +1271,7 @@ export const CreateSpaceModal: React.FC = () => {
       key: spaceKey.trim().toUpperCase(),
       name: name.trim(),
       description: description.trim() || undefined,
-      owner_email: ownerEmail.trim().toLowerCase() || undefined,
-      owner_name: ownerName.trim() || undefined,
+      extra_members: extraMembers.length > 0 ? extraMembers : undefined,
     });
     setSubmitting(false);
   };
@@ -1305,13 +1323,19 @@ export const CreateSpaceModal: React.FC = () => {
               lineHeight: 1.45,
             }}
           >
-            O espaço já nascerá com os <strong>7 Status Padrão</strong> e{' '}
-            <strong>3 Prioridades Padrão</strong>, e o e-mail informado se tornará
-            automaticamente <strong>Co-Owner ativo</strong> deste espaço (mesmo
-            antes do primeiro login).
+            Você (<strong>{currentUser.name || currentUser.email}</strong>) será automaticamente o{' '}
+            <strong>Owner / Admin</strong> deste espaço com os <strong>7 Status</strong> e{' '}
+            <strong>3 Prioridades padrão</strong>. Se desejar, adicione mais pessoas abaixo.
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 125px', gap: 10 }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 125px',
+              gap: 10,
+              alignItems: 'end',
+            }}
+          >
             <div>
               <label style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--muted)' }}>
                 Nome do Espaço *
@@ -1358,32 +1382,109 @@ export const CreateSpaceModal: React.FC = () => {
             />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1.35fr 1fr', gap: 10 }}>
-            <div>
-              <label style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--muted)' }}>
-                E-mail Corporativo do Owner / Admin do Espaço
-              </label>
+          <div>
+            <label
+              style={{
+                display: 'block',
+                fontSize: 11.5,
+                fontWeight: 700,
+                color: 'var(--muted)',
+                marginBottom: 4,
+              }}
+            >
+              Adicionar mais pessoas ao espaço (opcional)
+            </label>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 135px auto',
+                gap: 8,
+                alignItems: 'center',
+              }}
+            >
               <input
                 type="email"
-                autoComplete="email"
+                list="create-space-users-list"
                 className="pm-input"
-                placeholder="larissa@grupopermaneo.com.br"
-                value={ownerEmail}
-                onChange={(e) => setOwnerEmail(e.target.value)}
+                placeholder="nome ou e-mail @grupopermaneo.com.br"
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddExtraPerson();
+                  }
+                }}
               />
-            </div>
-            <div>
-              <label style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--muted)' }}>
-                Nome do Owner (opcional)
-              </label>
-              <input
-                type="text"
+              <datalist id="create-space-users-list">
+                {usersDirectory.map((u) => (
+                  <option key={u.id} value={u.email}>
+                    {u.name}
+                  </option>
+                ))}
+              </datalist>
+              <select
                 className="pm-input"
-                placeholder="Ex.: Larissa"
-                value={ownerName}
-                onChange={(e) => setOwnerName(e.target.value)}
-              />
+                value={inviteRole}
+                onChange={(e) =>
+                  setInviteRole(e.target.value as 'space_admin' | 'editor' | 'user')
+                }
+              >
+                <option value="editor">Editor</option>
+                <option value="user">User</option>
+                <option value="space_admin">Co-Owner</option>
+              </select>
+              <button
+                type="button"
+                className="pm-btn pm-btn-sm"
+                onClick={handleAddExtraPerson}
+              >
+                + Incluir
+              </button>
             </div>
+
+            {extraMembers.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                {extraMembers.map((m) => (
+                  <span
+                    key={m.email}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '3px 9px',
+                      borderRadius: 999,
+                      background: 'var(--bg-deep)',
+                      border: '1px solid var(--border)',
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                    }}
+                  >
+                    <span>
+                      {m.name || m.email} ({m.space_role})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExtraMembers((prev) =>
+                          prev.filter((x) => x.email !== m.email)
+                        )
+                      }
+                      style={{
+                        border: 0,
+                        background: 'transparent',
+                        cursor: 'pointer',
+                        padding: 0,
+                        color: 'var(--muted)',
+                        fontWeight: 800,
+                      }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
           <div

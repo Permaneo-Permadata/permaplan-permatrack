@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   ChevronDown,
   Coins,
   LogOut,
@@ -318,18 +319,31 @@ export const Topbar: React.FC<TopbarProps> = ({
                 </span>
               </button>
 
-              <button
-                type="button"
+              <a
+                href={`${(import.meta.env.VITE_PORTAL_URL || 'https://permahub.com.br').replace(/\/+$/, '')}/dashboard`}
                 className="pm-account-menu-item"
                 role="menuitem"
-                onClick={() => {
-                  setAccountMenuOpen(false);
-                  setLoginModalOpen(true);
-                }}
+                style={{ textDecoration: 'none' }}
+                onClick={() => setAccountMenuOpen(false)}
               >
-                <RefreshCw size={14} />
-                <span>Trocar Conta Google</span>
-              </button>
+                <ArrowLeft size={14} />
+                <span>Voltar ao Portal</span>
+              </a>
+
+              {import.meta.env.VITE_SSO_ONLY !== 'true' && (
+                <button
+                  type="button"
+                  className="pm-account-menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    setAccountMenuOpen(false);
+                    setLoginModalOpen(true);
+                  }}
+                >
+                  <RefreshCw size={14} />
+                  <span>Trocar Conta Google</span>
+                </button>
+              )}
 
               <div className="pm-account-menu-sep" />
 

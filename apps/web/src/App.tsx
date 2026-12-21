@@ -104,6 +104,19 @@ export const App: React.FC = () => {
       return false;
     }
   });
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('permaplan_sidebar_width_v1'));
+      if (Number.isFinite(saved) && saved >= 180 && saved <= 460) {
+        return saved;
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+    return 244;
+  });
+  const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+
   const toggleSidebar = () => {
     setSidebarCollapsed((prev) => {
       const next = !prev;
@@ -114,6 +127,37 @@ export const App: React.FC = () => {
       }
       return next;
     });
+  };
+
+  const handleStartResizeSidebar = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (sidebarCollapsed || e.button !== 0) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = sidebarWidth;
+    setIsResizingSidebar(true);
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.min(460, Math.max(180, Math.round(startWidth + (ev.clientX - startX))));
+      setSidebarWidth(next);
+    };
+    const onUp = (ev: PointerEvent) => {
+      const finalWidth = Math.min(460, Math.max(180, Math.round(startWidth + (ev.clientX - startX))));
+      setSidebarWidth(finalWidth);
+      setIsResizingSidebar(false);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      try {
+        localStorage.setItem('permaplan_sidebar_width_v1', String(finalWidth));
+      } catch {
+        // ignore storage restrictions
+      }
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
   };
 
   const emailLower = (currentUser.email || '').toLowerCase();
@@ -401,9 +445,33 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className={`pm-app-shell ${sidebarCollapsed ? 'pm-sidebar-collapsed' : ''}`}
+      className={`pm-app-shell ${sidebarCollapsed ? 'pm-sidebar-collapsed' : ''} ${
+        isResizingSidebar ? 'pm-sidebar-resizing' : ''
+      }`}
+      style={
+        { '--pm-sidebar-width': `${sidebarWidth}px` } as React.CSSProperties
+      }
     >
       <Sidebar />
+
+      {!sidebarCollapsed && (
+        <div
+          className={`pm-sidebar-resizer ${isResizingSidebar ? 'dragging' : ''}`}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Redimensionar barra lateral"
+          title="Arraste para aumentar ou diminuir a barra lateral (duplo clique restaura padrão)"
+          onPointerDown={handleStartResizeSidebar}
+          onDoubleClick={() => {
+            setSidebarWidth(244);
+            try {
+              localStorage.setItem('permaplan_sidebar_width_v1', '244');
+            } catch {
+              // ignore storage restrictions
+            }
+          }}
+        />
+      )}
 
       <div className="pm-main-col">
         <Topbar

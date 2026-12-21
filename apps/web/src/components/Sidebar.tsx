@@ -151,6 +151,31 @@ export const Sidebar: React.FC = () => {
             >
               {getRoleShort(singleUserSpace.my_role)}
             </span>
+            {canEditSpaceConfig && (
+              <button
+                type="button"
+                onClick={() => void openSpaceSettings(singleUserSpace.key)}
+                title={`Configurar espaço ${singleUserSpace.key} (Workflow, Colunas, Prioridades e Membros)`}
+                aria-label={`Configurar espaço ${singleUserSpace.key}`}
+                style={{
+                  width: 24,
+                  height: 24,
+                  borderRadius: 6,
+                  border: 0,
+                  background:
+                    activeView === 'space_settings'
+                      ? 'rgba(100, 103, 193, 0.5)'
+                      : 'transparent',
+                  color: '#FFFFFF',
+                  display: 'inline-grid',
+                  placeItems: 'center',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                <Settings size={13} />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -165,9 +190,10 @@ export const Sidebar: React.FC = () => {
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: 6,
+              whiteSpace: 'nowrap',
             }}
           >
-            <span>Meus Espaços ({spaces.length})</span>
+            <span>Espaços ({spaces.length})</span>
             {isMainAdmin && (
               <button
                 type="button"
@@ -185,11 +211,13 @@ export const Sidebar: React.FC = () => {
                   alignItems: 'center',
                   gap: 4,
                   fontFamily: 'inherit',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
                 }}
                 title="Criar Novo Espaço Isolado (Exclusivo Main Admin)"
               >
                 <FolderPlus size={11} />
-                <span>+ Novo Espaço</span>
+                <span>+ Novo</span>
               </button>
             )}
           </div>
@@ -246,7 +274,10 @@ export const Sidebar: React.FC = () => {
                 type="button"
                 className={`pm-side-btn ${combinedMode ? 'active' : ''}`}
                 style={{ padding: '7px 10px' }}
-                onClick={() => setCombinedMode(true)}
+                onClick={() => {
+                  if (activeView === 'space_settings') setActiveView('kanban');
+                  void setCombinedMode(true);
+                }}
                 title="Exibir tickets de todos os seus espaços juntos"
               >
                 <Layers size={14} style={{ flexShrink: 0 }} />
@@ -418,17 +449,6 @@ export const Sidebar: React.FC = () => {
                 )}
               </button>
             ))}
-            {canEditSpaceConfig && (
-              <button
-                type="button"
-                className={`pm-side-btn ${activeView === 'space_settings' ? 'active' : ''}`}
-                onClick={() => setActiveView('space_settings')}
-                title="Configuração do Espaço · Workflow, Colunas, Prioridades e Membros"
-              >
-                <Settings size={16} />
-                <span className="pm-hide-compact">Config. do Espaço</span>
-              </button>
-            )}
             {canOpenAdminPanel && (
               <button
                 type="button"

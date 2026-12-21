@@ -36,7 +36,7 @@ gcloud run deploy permahub-modulo-permaplan-ia \
 
 IA_URL=$(gcloud run services describe permahub-modulo-permaplan-ia --project="${PROJECT_ID}" --region="${REGION}" --format="value(status.url)")
 
-# 2. Core API Go 1.26 (interno + timeout 3600s para SSE + min-instances 1)
+# 2. Core API Go 1.26 (interno + timeout 3600s para SSE + scale-to-zero / cold start)
 gcloud run deploy permahub-modulo-permaplan-api \
   --project="${PROJECT_ID}" \
   --region="${REGION}" \
@@ -45,7 +45,7 @@ gcloud run deploy permahub-modulo-permaplan-api \
   --ingress=internal \
   --no-allow-unauthenticated \
   --timeout=3600 \
-  --min-instances=1 \
+  --min-instances=0 \
   --set-env-vars="AUTH_MODE=production,AUTH_ALLOW_HEADER_SWITCH=false,SKIP_EMBEDDED_MIGRATION=true,SEED_DEMO_DATA=false,IA_SERVICE_URL=${IA_URL},GCP_PROJECT_ID=${PROJECT_ID}" \
   --set-secrets="DATABASE_URL=cd-permaplan-database-url:latest,SESSION_SECRET=permaplan-session-secret:latest"
 

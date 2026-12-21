@@ -895,8 +895,14 @@ func TestLegacySQLiteDatabaseAutoMigration(t *testing.T) {
 	}
 	defer func() { _ = store.Close() }()
 
-	gp, _ := store.GetUserByID(ctx, "usr_gp")
-	cb, _ := store.GetUserByID(ctx, "usr_cb")
+	gp, err := store.GetUserByID(ctx, "usr_gp")
+	if err != nil || gp == nil {
+		t.Fatalf("GetUserByID(usr_gp) failed: %v", err)
+	}
+	cb, err := store.GetUserByID(ctx, "usr_cb")
+	if err != nil || cb == nil {
+		t.Fatalf("GetUserByID(usr_cb) failed: %v", err)
+	}
 	if gp.Role != "admin" || !gp.IsMainAdmin {
 		t.Fatalf("expected usr_gp upgraded to Main Admin ('admin'), got %+v", gp)
 	}

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Plus, ShieldAlert, ShieldCheck, X } from 'lucide-react';
-import { api, ApiError } from '../api/client';
+import { api, ApiError, formatUserError } from '../api/client';
 import { FALLBACK_AUDIT } from '../api/fallbackData';
 import { useAppStore } from '../store/useAppStore';
 import type { AuditEntry, Role, User } from '../types/contract';
@@ -32,7 +32,7 @@ export const AdminUsersModal: React.FC = () => {
     if (isOfflineFallback) {
       if (currentUser.role !== 'admin') {
         setForbiddenMsg(
-          `HTTP 403 Forbidden — Seu papel atual (${currentUser.role.toUpperCase()}) não possui permissão para /api/admin/users.`
+          'Você não tem permissão para acessar a gestão de usuários.'
         );
         return;
       }
@@ -47,9 +47,11 @@ export const AdminUsersModal: React.FC = () => {
       setAuditLog(res.audit_log);
     } catch (err) {
       if (err instanceof ApiError && (err.status === 403 || err.status === 401)) {
-        setForbiddenMsg(`HTTP ${err.status}: ${err.message}`);
+        setForbiddenMsg(
+          formatUserError(err, 'Você não tem permissão para acessar esta tela.')
+        );
       } else {
-        setForbiddenMsg('Erro ao carregar /api/admin/users');
+        setForbiddenMsg('Não foi possível carregar a lista de usuários.');
       }
     }
   };
@@ -101,11 +103,7 @@ export const AdminUsersModal: React.FC = () => {
         'success'
       );
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao atualizar usuário';
-      pushToast(msg, 'error');
+      pushToast(formatUserError(err, 'Erro ao atualizar usuário'), 'error');
     }
   };
 
@@ -150,11 +148,7 @@ export const AdminUsersModal: React.FC = () => {
       await loadAdminData();
       pushToast('Novo colaborador cadastrado no diretório RBAC!', 'success');
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao criar colaborador';
-      pushToast(msg, 'error');
+      pushToast(formatUserError(err, 'Erro ao criar colaborador'), 'error');
     }
   };
 
@@ -175,9 +169,11 @@ export const AdminUsersModal: React.FC = () => {
         <button
           type="button"
           className="pm-btn pm-btn-sm"
+          aria-label="Fechar"
+          title="Fechar"
           onClick={() => setAdminModalOpen(false)}
         >
-          <X size={14} /> Fechar
+          <X size={14} />
         </button>
       </div>
 

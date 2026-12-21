@@ -713,11 +713,28 @@ th {
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
+  caret-color: var(--text);
   font-family: inherit;
   font-size: 13px;
   padding: 8px 11px;
   outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+  pointer-events: auto;
   transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.pm-input,
+.pm-textarea,
+textarea,
+input[type="text"],
+input[type="email"],
+input[type="search"],
+input[type="number"] {
+  user-select: text;
+  -webkit-user-select: text;
+  pointer-events: auto;
+  caret-color: var(--text);
+  cursor: text;
 }
 .pm-input:focus,
 .pm-select:focus,
@@ -2261,10 +2278,11 @@ dialog.pm-dialog::backdrop {
   z-index: 55;
 }
 
-/* ==================== TOAST STACK ==================== */
+/* ==================== TOAST STACK (TOPO DA TELA) ==================== */
 .pm-toast-stack {
   position: fixed;
-  bottom: 20px;
+  top: 16px;
+  bottom: auto;
   left: 50%;
   transform: translateX(-50%);
   display: flex;

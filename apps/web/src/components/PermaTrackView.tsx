@@ -343,10 +343,20 @@ export const PermaTrackView: React.FC = () => {
     spaces,
     activeSpaceKey
   );
+  const canSelectOtherUsers = canManageMembersRole(effectiveRole);
   const canApproveAsManager =
-    canManageMembersRole(effectiveRole) ||
+    canSelectOtherUsers ||
     currentUser.role === 'admin' ||
     currentUser.role === 'manager';
+
+  useEffect(() => {
+    if (!canSelectOtherUsers) {
+      if (targetUserId !== currentUser.id) setTargetUserId(currentUser.id);
+      if (historyUserFilter !== currentUser.id) {
+        setHistoryUserFilter(currentUser.id);
+      }
+    }
+  }, [canSelectOtherUsers, currentUser.id, targetUserId, historyUserFilter]);
 
   return (
     <div className="pm-track-wrap">
@@ -395,19 +405,21 @@ export const PermaTrackView: React.FC = () => {
             </button>
           </div>
 
-          <select
-            className="pm-select"
-            style={{ width: 195, height: 36 }}
-            value={targetUserId}
-            onChange={(e) => setTargetUserId(e.target.value)}
-            aria-label="Selecionar colaborador"
-          >
-            {usersDirectory.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
-              </option>
-            ))}
-          </select>
+          {canSelectOtherUsers && (
+            <select
+              className="pm-select"
+              style={{ width: 195, height: 36 }}
+              value={targetUserId}
+              onChange={(e) => setTargetUserId(e.target.value)}
+              aria-label="Selecionar colaborador"
+            >
+              {usersDirectory.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </select>
+          )}
 
           <button
             type="button"
@@ -980,22 +992,24 @@ export const PermaTrackView: React.FC = () => {
                 />
               </div>
 
-              <div style={{ width: 200 }}>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--muted)', marginBottom: 4 }}>
-                  Colaborador
-                </label>
-                <select
-                  className="pm-select"
-                  value={historyUserFilter}
-                  onChange={(e) => setHistoryUserFilter(e.target.value)}
-                >
-                  {usersDirectory.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {canSelectOtherUsers && (
+                <div style={{ width: 200 }}>
+                  <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--muted)', marginBottom: 4 }}>
+                    Colaborador
+                  </label>
+                  <select
+                    className="pm-select"
+                    value={historyUserFilter}
+                    onChange={(e) => setHistoryUserFilter(e.target.value)}
+                  >
+                    {usersDirectory.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
 
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

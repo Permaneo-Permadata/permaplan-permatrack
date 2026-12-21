@@ -315,7 +315,7 @@ export const Topbar: React.FC<TopbarProps> = ({
               >
                 {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
                 <span>
-                  {theme === 'dark' ? 'Modo Claro (Feedz)' : 'Modo Escuro (Navy)'}
+                  {theme === 'dark' ? 'Modo Claro' : 'Modo Escuro'}
                 </span>
               </button>
 

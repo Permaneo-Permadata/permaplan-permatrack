@@ -126,10 +126,14 @@ export const SpaceSettingsView: React.FC = () => {
   };
 
   useEffect(() => {
-    if (tab === 'members') {
+    if (!canManageMembers && tab === 'members') {
+      setTab('workflow');
+      return;
+    }
+    if (tab === 'members' && canManageMembers) {
       void loadMembers();
     }
-  }, [tab, activeSpaceKey]);
+  }, [tab, activeSpaceKey, canManageMembers]);
 
   const handleCreateColumn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -299,14 +303,16 @@ export const SpaceSettingsView: React.FC = () => {
             <Sliders size={14} />
             <span>Prioridades & Colunas Grid</span>
           </button>
-          <button
-            type="button"
-            className={`pm-btn pm-btn-sm ${tab === 'members' ? 'pm-btn-primary' : ''}`}
-            onClick={() => setTab('members')}
-          >
-            <Users size={14} />
-            <span>Membros do Espaço</span>
-          </button>
+          {canManageMembers && (
+            <button
+              type="button"
+              className={`pm-btn pm-btn-sm ${tab === 'members' ? 'pm-btn-primary' : ''}`}
+              onClick={() => setTab('members')}
+            >
+              <Users size={14} />
+              <span>Membros do Espaço</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -374,7 +380,7 @@ export const SpaceSettingsView: React.FC = () => {
                   </label>
                   <select
                     className="pm-input"
-                    style={{ height: 32, fontSize: 12 }}
+                    style={{ height: 34, fontSize: 12 }}
                     value={newColBehavior}
                     onChange={(e) => setNewColBehavior(e.target.value as SlaBehavior)}
                   >
@@ -730,7 +736,7 @@ export const SpaceSettingsView: React.FC = () => {
                   />
                   <select
                     className="pm-input"
-                    style={{ height: 32, fontSize: 12 }}
+                    style={{ height: 34, fontSize: 12 }}
                     value={newFieldType}
                     onChange={(e) => setNewFieldType(e.target.value as CustomFieldType)}
                   >
@@ -799,7 +805,7 @@ export const SpaceSettingsView: React.FC = () => {
         </div>
       )}
 
-      {tab === 'members' && (
+      {tab === 'members' && canManageMembers && (
         <div className="pm-card" style={{ padding: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -864,7 +870,8 @@ export const SpaceSettingsView: React.FC = () => {
             <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>Carregando membros...</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-              {mainAdmins.map((ma) => (
+              {canManageMembers &&
+                mainAdmins.map((ma) => (
                 <div
                   key={ma.id}
                   style={{
@@ -922,7 +929,7 @@ export const SpaceSettingsView: React.FC = () => {
                         <>
                           <select
                             className="pm-input"
-                            style={{ height: 30, fontSize: 12, width: 165 }}
+                            style={{ height: 34, fontSize: 12, width: 175 }}
                             value={m.space_role}
                             onChange={(e) =>
                               void updateSpaceMember(

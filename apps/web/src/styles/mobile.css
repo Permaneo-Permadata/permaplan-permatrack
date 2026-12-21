@@ -445,9 +445,10 @@
     gap: 10px;
   }
 
-  /* Toast Stack acima da Bottom Navigation */
+  /* Toast Stack no topo da tela */
   .pm-toast-stack {
-    bottom: calc(74px + env(safe-area-inset-bottom));
+    top: calc(12px + env(safe-area-inset-top));
+    bottom: auto;
     width: calc(100vw - 24px);
     max-width: 420px;
   }

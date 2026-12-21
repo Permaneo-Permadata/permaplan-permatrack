@@ -399,7 +399,17 @@ func mapStoreError(w http.ResponseWriter, err error) {
 	case errors.Is(err, db.ErrInvalidInput):
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"ok": false, "error": err.Error()})
 	default:
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+		msg := strings.ToLower(err.Error())
+		if strings.Contains(msg, "foreign key") || strings.Contains(msg, "23503") {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"ok": false, "code": "INVALID_REFERENCE", "error": "Referência inválida informada (registro relacionado não existe)."})
+			return
+		}
+		if strings.Contains(msg, "unique constraint") || strings.Contains(msg, "23505") {
+			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "code": "CONFLICT", "error": "Já existe um registro com esses dados."})
+			return
+		}
+		slog.Error("unhandled_store_error", "err", err.Error())
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "code": "INTERNAL_ERROR", "error": "Não foi possível concluir a operação. Tente novamente em instantes."})
 	}
 }
 
@@ -1394,16 +1404,27 @@ func (a *API) handleDeleteWorkItem(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	spaceKey, err := a.store.ArchiveWorkItem(r.Context(), actor, realID, a.nowFn())
+	permanent := strings.EqualFold(r.URL.Query().Get("permanent"), "true") || r.URL.Query().Get("permanent") == "1"
+	var spaceKey string
+	var err error
+	if permanent {
+		spaceKey, err = a.store.DeleteWorkItemPermanently(r.Context(), realID)
+	} else {
+		spaceKey, err = a.store.ArchiveWorkItem(r.Context(), actor, realID, a.nowFn())
+	}
 	if err != nil {
 		mapStoreError(w, err)
 		return
 	}
 	a.hub.Broadcast(sse.Event{
-		Type:     "item_updated",
+		Type:     "item_deleted",
 		SpaceKey: spaceKey,
 		ItemID:   realID,
 	})
+	if permanent {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deleted_id": realID, "permanent": true})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "archived_id": realID})
 }
 

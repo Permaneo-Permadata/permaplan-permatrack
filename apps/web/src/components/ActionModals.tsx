@@ -162,6 +162,7 @@ export const CreateTicketModal: React.FC = () => {
             <input
               required
               autoFocus
+              maxLength={255}
               className="pm-input"
               placeholder="Ex.: Automatizar reconciliação financeira na camada Gold"
               value={title}
@@ -420,9 +421,9 @@ export const BlockedReasonModal: React.FC = () => {
       </div>
       <form onSubmit={handleConfirm} className="pm-dialog-bd">
         <p style={{ marginTop: 0, fontSize: 13, color: 'var(--muted)' }}>
-          A etapa <strong>{pendingBlocked?.statusLabel}</strong> exige nota
-          auditável (<code>HTTP 422</code> sem justificativa) e pausa o relógio
-          de SLA do ticket <strong>{pendingBlocked?.itemCode}</strong>.
+          A etapa <strong>{pendingBlocked?.statusLabel}</strong> exige
+          justificativa obrigatória auditável e pausa o relógio de SLA do ticket{' '}
+          <strong>{pendingBlocked?.itemCode}</strong>.
         </p>
         <textarea
           required
@@ -1124,6 +1125,7 @@ export const NoCodeFieldModal: React.FC = () => {
             <input
               required
               autoFocus
+              maxLength={255}
               className="pm-input"
               placeholder="Ex.: Centro de Custo, Squad, Risco LGPD..."
               value={label}

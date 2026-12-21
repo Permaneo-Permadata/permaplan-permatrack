@@ -31,7 +31,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { api, ApiError } from '../api/client';
+import { api, formatUserError } from '../api/client';
 import {
   FALLBACK_COMMENTS,
   FALLBACK_LEDGER,
@@ -213,6 +213,9 @@ export const TicketDrawer: React.FC = () => {
   const requestStatusTransition = useAppStore((s) => s.requestStatusTransition);
   const createWorkItem = useAppStore((s) => s.createWorkItem);
   const archiveWorkItem = useAppStore((s) => s.archiveWorkItem);
+  const deleteWorkItemPermanently = useAppStore(
+    (s) => s.deleteWorkItemPermanently
+  );
   const setNewFieldModalOpen = useAppStore((s) => s.setNewFieldModalOpen);
   const setPrioritiesModalOpen = useAppStore((s) => s.setPrioritiesModalOpen);
   const reorderNoCodeFields = useAppStore((s) => s.reorderNoCodeFields);
@@ -269,7 +272,9 @@ export const TicketDrawer: React.FC = () => {
   const [simulatingEvent, setSimulatingEvent] =
     useState<AgentRunEventType | null>(null);
 
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
   const descRef = useRef<HTMLTextAreaElement | null>(null);
+  const lastLoadedTicketIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     setPlanResult(null);
@@ -279,15 +284,23 @@ export const TicketDrawer: React.FC = () => {
   useEffect(() => {
     if (!activeTicketId) {
       setDetailItem(null);
+      lastLoadedTicketIdRef.current = null;
       return;
     }
+    const isTicketSwitch = lastLoadedTicketIdRef.current !== activeTicketId;
+    lastLoadedTicketIdRef.current = activeTicketId;
+
     const found = flatItems.find(
       (x) => x.id === activeTicketId || x.code === activeTicketId
     );
     if (found) {
       setDetailItem(found);
-      setTitleDraft(found.title);
-      setDescDraft(found.description || '');
+      if (isTicketSwitch || document.activeElement !== titleInputRef.current) {
+        setTitleDraft(found.title);
+      }
+      if (isTicketSwitch || document.activeElement !== descRef.current) {
+        setDescDraft(found.description || '');
+      }
       setSubtasks(flatItems.filter((c) => c.parent_id === found.id));
     }
 
@@ -313,8 +326,12 @@ export const TicketDrawer: React.FC = () => {
       .then((res) => {
         if (cancelled) return;
         setDetailItem(res.item);
-        setTitleDraft(res.item.title);
-        setDescDraft(res.item.description || '');
+        if (document.activeElement !== titleInputRef.current) {
+          setTitleDraft(res.item.title);
+        }
+        if (document.activeElement !== descRef.current) {
+          setDescDraft(res.item.description || '');
+        }
         setComments(res.comments);
         setLedger(res.ledger);
         setSubtasks(res.subtasks);
@@ -459,11 +476,10 @@ export const TicketDrawer: React.FC = () => {
         'success'
       );
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao executar Planner IA no ticket.';
-      pushToast(msg, 'error');
+      pushToast(
+        formatUserError(err, 'Erro ao executar Planner IA no ticket.'),
+        'error'
+      );
     } finally {
       setPlannerLoading(false);
     }
@@ -499,11 +515,10 @@ export const TicketDrawer: React.FC = () => {
         'success'
       );
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao aplicar plano estruturado.';
-      pushToast(msg, 'error');
+      pushToast(
+        formatUserError(err, 'Erro ao aplicar plano estruturado.'),
+        'error'
+      );
     } finally {
       setPlannerApplying(false);
     }
@@ -594,11 +609,10 @@ export const TicketDrawer: React.FC = () => {
         eventType === 'agent_failed' ? 'warning' : 'success'
       );
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Falha ao simular webhook Agent Run.';
-      pushToast(msg, 'error');
+      pushToast(
+        formatUserError(err, 'Falha ao simular webhook Agent Run.'),
+        'error'
+      );
     } finally {
       setSimulatingEvent(null);
     }
@@ -673,15 +687,37 @@ export const TicketDrawer: React.FC = () => {
               </span>
             </button>
             {canCustomizeSpace && (
-              <button
-                type="button"
-                className="pm-btn pm-btn-sm"
-                style={{ color: '#B91C1C' }}
-                onClick={() => archiveWorkItem(item.id)}
-                title="Arquivar ticket (Editor / Admin do Espaço / Main Admin)"
-              >
-                <Trash2 size={13} /> Arquivar
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="pm-btn pm-btn-sm"
+                  style={{ color: '#92400E' }}
+                  onClick={() => archiveWorkItem(item.id)}
+                  title="Arquivar ticket (oculta do quadro sem apagar do histórico)"
+                >
+                  <Trash2 size={13} /> Arquivar
+                </button>
+                <button
+                  type="button"
+                  className="pm-btn pm-btn-sm"
+                  style={{
+                    color: '#FFFFFF',
+                    background: '#DC4C4C',
+                    borderColor: '#B91C1C',
+                  }}
+                  onClick={() => {
+                    const ok = window.confirm(
+                      `Excluir definitivamente ${item.code} e todos os seus itens filhos, anexos e comentários? Esta ação não pode ser desfeita.`
+                    );
+                    if (ok) {
+                      void deleteWorkItemPermanently(item.id);
+                    }
+                  }}
+                  title="Excluir ticket permanentemente do banco de dados"
+                >
+                  <Trash2 size={13} /> Excluir definitivamente
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -698,7 +734,9 @@ export const TicketDrawer: React.FC = () => {
           {/* COLUNA PRINCIPAL */}
           <div className="pm-drawer-main">
             <input
+              ref={titleInputRef}
               className="pm-input"
+              maxLength={255}
               style={{
                 fontSize: 20,
                 fontWeight: 800,
@@ -1141,7 +1179,12 @@ export const TicketDrawer: React.FC = () => {
                         type="button"
                         className={`pm-mode-tab ${editorMode === m.id ? 'active' : ''}`}
                         style={{ padding: '3px 8px', fontSize: 11 }}
-                        onClick={() => setEditorMode(m.id)}
+                        onClick={() => {
+                          setEditorMode(m.id);
+                          if (m.id === 'write' || m.id === 'split') {
+                            setTimeout(() => descRef.current?.focus(), 20);
+                          }
+                        }}
                       >
                         {m.label}
                       </button>

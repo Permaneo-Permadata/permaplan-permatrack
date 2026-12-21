@@ -154,10 +154,10 @@ func (s *Store) CreateAttachment(
 	}
 
 	ledQ := s.rebind(`
-		INSERT INTO issue_activity_ledger (id, item_id, actor_id, event_type, field_name, from_value, to_value, note, created_at)
-		VALUES (?, ?, ?, 'attachment_added', 'attachment', '', ?, ?, ?)
+		INSERT INTO issue_activity_ledger (id, space_key, item_id, actor_id, event_type, field_name, from_value, to_value, note, payload, created_at)
+		VALUES (?, ?, ?, ?, 'attachment_added', 'attachment', '', ?, ?, '{}', ?)
 	`)
-	_, _ = tx.ExecContext(ctx, ledQ, shortID("led"), realID, actorID, cleanName, fmt.Sprintf("Anexo '%s' (%d bytes) adicionado", cleanName, len(data)), nowStr)
+	_, _ = tx.ExecContext(ctx, ledQ, shortID("led"), spaceKey, realID, actorID, cleanName, fmt.Sprintf("Anexo '%s' (%d bytes) adicionado", cleanName, len(data)), nowStr)
 
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -219,10 +219,10 @@ func (s *Store) DeleteAttachment(ctx context.Context, actor *models.User, attach
 		return nil, err
 	}
 	ledQ := s.rebind(`
-		INSERT INTO issue_activity_ledger (id, item_id, actor_id, event_type, field_name, from_value, to_value, note, created_at)
-		VALUES (?, ?, ?, 'attachment_deleted', 'attachment', ?, '', ?, ?)
+		INSERT INTO issue_activity_ledger (id, space_key, item_id, actor_id, event_type, field_name, from_value, to_value, note, payload, created_at)
+		VALUES (?, ?, ?, ?, 'attachment_deleted', 'attachment', ?, '', ?, '{}', ?)
 	`)
-	_, _ = tx.ExecContext(ctx, ledQ, shortID("led"), att.ItemID, actorID, att.Filename, fmt.Sprintf("Anexo '%s' removido", att.Filename), nowStr)
+	_, _ = tx.ExecContext(ctx, ledQ, shortID("led"), att.SpaceKey, att.ItemID, actorID, att.Filename, fmt.Sprintf("Anexo '%s' removido", att.Filename), nowStr)
 
 	if err := tx.Commit(); err != nil {
 		return nil, err

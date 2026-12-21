@@ -7,7 +7,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { api, ApiError } from '../api/client';
+import { api, formatUserError } from '../api/client';
 import { useAppStore } from '../store/useAppStore';
 import type {
   AiPlanEpicResponse,
@@ -174,12 +174,7 @@ export const AiEpicPlannerModal: React.FC = () => {
         }))
       );
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : err instanceof Error
-            ? err.message
-            : 'Falha ao gerar plano com IA.';
+      const msg = formatUserError(err, 'Falha ao gerar plano com IA.');
       setErrorMsg(msg);
       pushToast(msg, 'error');
     } finally {

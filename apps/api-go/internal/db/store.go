@@ -1626,8 +1626,23 @@ func (s *Store) CreateWorkItem(ctx context.Context, actor *models.User, spaceKey
 		return nil, err
 	}
 	p.Title = strings.TrimSpace(p.Title)
-	if p.Title == "" {
-		return nil, fmt.Errorf("%w: título do item é obrigatório", ErrInvalidInput)
+	if err := validateWorkItemTitle(p.Title); err != nil {
+		return nil, err
+	}
+	if err := validateHoursBounds("direct_hours", p.DirectHours, MaxDirectHours); err != nil {
+		return nil, err
+	}
+	if err := validateHoursBounds("estimated_hours", p.EstimatedHours, MaxEstimatedHours); err != nil {
+		return nil, err
+	}
+	if err := validateHoursBounds("sla_target_hours", p.SLATargetHours, MaxSLATargetHours); err != nil {
+		return nil, err
+	}
+	if err := validateDateRange(p.StartDate, p.DueDate); err != nil {
+		return nil, err
+	}
+	if err := s.ensureAssigneeExists(ctx, p.AssigneeID); err != nil {
+		return nil, err
 	}
 
 	statusesList, err := s.listStatuses(ctx, sp.Key)
@@ -1834,6 +1849,41 @@ func (s *Store) UpdateWorkItem(ctx context.Context, actor *models.User, itemIDOr
 		}
 		validatedPriority = &resolvedPrio
 	}
+	if p.Title != nil {
+		if err := validateWorkItemTitle(*p.Title); err != nil {
+			return nil, err
+		}
+	}
+	if p.DirectHours != nil {
+		if err := validateHoursBounds("direct_hours", *p.DirectHours, MaxDirectHours); err != nil {
+			return nil, err
+		}
+	}
+	if p.EstimatedHours != nil {
+		if err := validateHoursBounds("estimated_hours", *p.EstimatedHours, MaxEstimatedHours); err != nil {
+			return nil, err
+		}
+	}
+	if p.SLATargetHours != nil {
+		if err := validateHoursBounds("sla_target_hours", *p.SLATargetHours, MaxSLATargetHours); err != nil {
+			return nil, err
+		}
+	}
+	if p.StartDate != nil {
+		if err := validateISODate("start_date", *p.StartDate); err != nil {
+			return nil, err
+		}
+	}
+	if p.DueDate != nil {
+		if err := validateISODate("due_date", *p.DueDate); err != nil {
+			return nil, err
+		}
+	}
+	if p.AssigneeID != nil {
+		if err := s.ensureAssigneeExists(ctx, *p.AssigneeID); err != nil {
+			return nil, err
+		}
+	}
 	wfCfg, _ := s.GetSpaceWorkflowConfig(ctx, spaceKey)
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -2012,6 +2062,11 @@ func (s *Store) UpdateWorkItem(ctx context.Context, actor *models.User, itemIDOr
 	}
 	if p.DueDate != nil {
 		curDue = *p.DueDate
+	}
+	if p.StartDate != nil || p.DueDate != nil {
+		if err := validateDateRange(curStart, curDue); err != nil {
+			return nil, err
+		}
 	}
 	if p.EstimatedHours != nil {
 		curEst = *p.EstimatedHours
@@ -2705,6 +2760,11 @@ func (s *Store) GetWorklogByID(ctx context.Context, worklogID string) (*models.W
 }
 
 func (s *Store) UpdateWorklog(ctx context.Context, actor *models.User, worklogID string, allocatedHours *float64, finalJustification *string, approvalStatus *string, now time.Time) (*models.Worklog, error) {
+	if allocatedHours != nil {
+		if err := validateHoursBounds("allocated_hours", *allocatedHours, MaxWorklogHours); err != nil {
+			return nil, err
+		}
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err

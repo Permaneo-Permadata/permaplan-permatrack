@@ -11,7 +11,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
-import { api, ApiError } from '../api/client';
+import { api, formatUserError } from '../api/client';
 import { useAppStore } from '../store/useAppStore';
 import type {
   AiPlanEpicResponse,
@@ -166,10 +166,7 @@ export const CopilotDrawer: React.FC = () => {
       );
       void loadFinOpsStatus();
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Falha ao decompor Épico com IA.';
+      const msg = formatUserError(err, 'Falha ao decompor Épico com IA.');
       setEpicError(msg);
       pushToast(msg, 'error');
     } finally {
@@ -238,10 +235,7 @@ export const CopilotDrawer: React.FC = () => {
       await loadSpaceData();
       setActiveTab('chat');
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao criar Épico e tarefas.';
+      const msg = formatUserError(err, 'Erro ao criar Épico e tarefas.');
       setEpicError(msg);
       pushToast(msg, 'error');
     } finally {
@@ -298,11 +292,10 @@ export const CopilotDrawer: React.FC = () => {
         'success'
       );
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao aplicar ações do Copiloto no quadro.';
-      pushToast(msg, 'error');
+      pushToast(
+        formatUserError(err, 'Erro ao aplicar ações do Copiloto no quadro.'),
+        'error'
+      );
     } finally {
       setApplyingTurnId(null);
     }
@@ -379,10 +372,10 @@ export const CopilotDrawer: React.FC = () => {
         },
       ]);
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Não foi possível consultar o Copiloto IA agora.';
+      const msg = formatUserError(
+        err,
+        'Não foi possível consultar o Copiloto IA agora.'
+      );
       setTurns((p) => [
         ...p,
         {

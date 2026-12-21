@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import {
   api,
   ApiError,
+  formatUserError,
   getApiUserId,
   setApiAuthMode,
   setApiAuthToken,
@@ -260,6 +261,7 @@ interface AppState {
   ) => Promise<void>;
   confirmBlockedTransition: (note: string) => Promise<void>;
   archiveWorkItem: (itemId: string) => Promise<boolean>;
+  deleteWorkItemPermanently: (itemId: string) => Promise<boolean>;
 
   createNoCodeStatus: (
     payload: Omit<StatusDef, 'id' | 'position'>
@@ -664,10 +666,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       );
       return true;
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Falha ao autenticar com Google Workspace';
+      const msg = formatUserError(err, 'Falha ao autenticar com Google Workspace');
       get().pushToast(msg, 'error');
       return false;
     }
@@ -926,10 +925,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       );
       return true;
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao atualizar teto FinOps 24h';
+      const msg = formatUserError(err, 'Erro ao atualizar teto FinOps 24h');
       get().pushToast(msg, 'error');
       return false;
     }
@@ -1090,10 +1086,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       );
       return created;
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao criar novo espaço';
+      const msg = formatUserError(err, 'Erro ao criar novo espaço');
       get().pushToast(msg, 'error');
       return null;
     }
@@ -1112,10 +1105,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().pushToast('Regras de workflow do espaço atualizadas!', 'success');
       return true;
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao salvar workflow do espaço';
+      const msg = formatUserError(err, 'Erro ao salvar workflow do espaço');
       get().pushToast(msg, 'error');
       return false;
     }
@@ -1138,10 +1128,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().pushToast(`Espaço ${spaceKey} arquivado com sucesso.`, 'info');
       return true;
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao arquivar espaço';
+      const msg = formatUserError(err, 'Erro ao arquivar espaço');
       get().pushToast(msg, 'error');
       return false;
     }
@@ -1173,10 +1160,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       );
       return true;
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao delegar membro no espaço';
+      const msg = formatUserError(err, 'Erro ao delegar membro no espaço');
       get().pushToast(msg, 'error');
       return false;
     }
@@ -1189,10 +1173,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().pushToast('Papel do membro atualizado no espaço!', 'success');
       return true;
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao atualizar papel no espaço';
+      const msg = formatUserError(err, 'Erro ao atualizar papel no espaço');
       get().pushToast(msg, 'error');
       return false;
     }
@@ -1205,10 +1186,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().pushToast('Acesso ao espaço revogado.', 'info');
       return true;
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao remover membro do espaço';
+      const msg = formatUserError(err, 'Erro ao remover membro do espaço');
       get().pushToast(msg, 'error');
       return false;
     }
@@ -1341,10 +1319,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().pushToast(`Ticket ${created.code} criado com sucesso!`, 'success');
       return created;
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao criar ticket';
+      const msg = formatUserError(err, 'Erro ao criar ticket');
       get().pushToast(msg, 'error');
       return null;
     }
@@ -1384,10 +1359,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       return true;
     } catch (err) {
       set({ flatItems: prevFlat, treeItems: buildTreeFromFlat(prevFlat) });
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Falha ao atualizar ticket';
+      const msg = formatUserError(err, 'Falha ao atualizar ticket');
       get().pushToast(msg, 'error');
       return false;
     }
@@ -1453,11 +1425,58 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().pushToast('Ticket arquivado com sucesso.', 'info');
       return true;
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao arquivar ticket';
-      get().pushToast(msg, 'error');
+      get().pushToast(formatUserError(err, 'Erro ao arquivar ticket'), 'error');
+      return false;
+    }
+  },
+
+  deleteWorkItemPermanently: async (itemId) => {
+    const collectSubtreeIds = (rootId: string, items: WorkItem[]): Set<string> => {
+      const ids = new Set<string>([rootId]);
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (const it of items) {
+          if (it.parent_id && ids.has(it.parent_id) && !ids.has(it.id)) {
+            ids.add(it.id);
+            changed = true;
+          }
+        }
+      }
+      return ids;
+    };
+
+    const removeLocally = () => {
+      const current = get().flatItems;
+      const toRemove = collectSubtreeIds(itemId, current);
+      const next = current.filter((x) => !toRemove.has(x.id));
+      set({
+        flatItems: next,
+        treeItems: buildTreeFromFlat(next),
+        totalCount: next.length,
+        activeTicketId:
+          get().activeTicketId && toRemove.has(get().activeTicketId!)
+            ? null
+            : get().activeTicketId,
+      });
+    };
+
+    if (get().isOfflineFallback) {
+      removeLocally();
+      get().pushToast('Ticket excluído definitivamente.', 'success');
+      return true;
+    }
+    try {
+      await api.deleteItemPermanently(itemId);
+      removeLocally();
+      await get().refreshWorkspaceSilently();
+      get().pushToast('Ticket excluído definitivamente.', 'success');
+      return true;
+    } catch (err) {
+      get().pushToast(
+        formatUserError(err, 'Não foi possível excluir o ticket definitivamente.'),
+        'error'
+      );
       return false;
     }
   },
@@ -1485,10 +1504,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       );
       return true;
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao criar etapa';
+      const msg = formatUserError(err, 'Erro ao criar etapa');
       get().pushToast(msg, 'error');
       return false;
     }
@@ -1514,10 +1530,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().pushToast('Regra de etapa/SLA atualizada!', 'success');
       return true;
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao atualizar etapa';
+      const msg = formatUserError(err, 'Erro ao atualizar etapa');
       get().pushToast(msg, 'error');
       return false;
     }
@@ -1540,10 +1553,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().pushToast('Ordem das colunas salva!', 'success');
     } catch (err) {
       set((s) => ({ schema: { ...s.schema, statuses: prev } }));
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Permissão insuficiente para reordenar colunas';
+      const msg = formatUserError(err, 'Permissão insuficiente para reordenar colunas');
       get().pushToast(msg, 'error');
     }
   },
@@ -1578,10 +1588,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       );
       return true;
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao excluir coluna de status';
+      const msg = formatUserError(err, 'Erro ao excluir coluna de status');
       get().pushToast(msg, 'error');
       return false;
     }
@@ -1616,10 +1623,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().pushToast(`Prioridade "${payload.label}" criada!`, 'success');
       return true;
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao criar prioridade';
+      const msg = formatUserError(err, 'Erro ao criar prioridade');
       get().pushToast(msg, 'error');
       return false;
     }
@@ -1644,10 +1648,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().pushToast('Prioridade atualizada!', 'success');
       return true;
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao atualizar prioridade';
+      const msg = formatUserError(err, 'Erro ao atualizar prioridade');
       get().pushToast(msg, 'error');
       return false;
     }
@@ -1670,10 +1671,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().pushToast('Ordem das prioridades salva!', 'success');
     } catch (err) {
       set((s) => ({ schema: { ...s.schema, priorities: prev } }));
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao reordenar prioridades';
+      const msg = formatUserError(err, 'Erro ao reordenar prioridades');
       get().pushToast(msg, 'error');
     }
   },
@@ -1708,10 +1706,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       );
       return true;
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao excluir prioridade';
+      const msg = formatUserError(err, 'Erro ao excluir prioridade');
       get().pushToast(msg, 'error');
       return false;
     }
@@ -1746,10 +1741,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       );
       return true;
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao criar campo customizado';
+      const msg = formatUserError(err, 'Erro ao criar campo customizado');
       get().pushToast(msg, 'error');
       return false;
     }
@@ -1771,10 +1763,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       await api.reorderCustomFields(get().activeSpaceKey, orderedIds);
     } catch (err) {
       set((s) => ({ schema: { ...s.schema, custom_fields: prev } }));
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao reordenar campos';
+      const msg = formatUserError(err, 'Erro ao reordenar campos');
       get().pushToast(msg, 'error');
     }
   },
@@ -1796,10 +1785,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().pushToast('Coluna/campo customizado excluído do espaço.', 'info');
       return true;
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao excluir campo customizado';
+      const msg = formatUserError(err, 'Erro ao excluir campo customizado');
       get().pushToast(msg, 'error');
       return false;
     }
@@ -1817,10 +1803,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().pushToast('Layout da aba Resumo persistido!', 'success');
     } catch (err) {
       set((s) => ({ overview: { ...s.overview, widget_order: prev } }));
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao salvar layout';
+      const msg = formatUserError(err, 'Erro ao salvar layout');
       get().pushToast(msg, 'error');
     }
   },
@@ -1857,10 +1840,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         'success'
       );
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Erro ao gerar rascunhos IA';
+      const msg = formatUserError(err, 'Erro ao gerar rascunhos IA');
       get().pushToast(msg, 'error');
     }
   },
@@ -1906,10 +1886,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         'success'
       );
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? `HTTP ${err.status}: ${err.message}`
-          : 'Falha ao atualizar apontamento';
+      const msg = formatUserError(err, 'Falha ao atualizar apontamento');
       get().pushToast(msg, 'error');
     }
   },

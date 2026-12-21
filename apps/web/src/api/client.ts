@@ -57,6 +57,43 @@ export class ApiError extends Error {
   }
 }
 
+export function formatUserError(
+  err: unknown,
+  fallback = 'Não foi possível concluir a solicitação.'
+): string {
+  const stripHttpPrefix = (raw: string) =>
+    raw.replace(/^HTTP\s+\d{3}\s*(?:Forbidden|Unauthorized|Not Found|Conflict|Unprocessable Entity|Internal Server Error|Bad Request)?\s*[:\-–—]?\s*/i, '').trim();
+
+  if (err instanceof ApiError) {
+    const clean = stripHttpPrefix(err.message || '');
+    const isGenericStatus =
+      !clean ||
+      /^\(?[A-Za-z\s]+\)?$/.test(clean) &&
+        /^(forbidden|unauthorized|not found|conflict|bad request|internal server error|unprocessable entity)$/i.test(
+          clean.replace(/[()]/g, '')
+        );
+    if (err.status === 401) {
+      return 'Sua sessão expirou. Faça login novamente para continuar.';
+    }
+    if (err.status === 403) {
+      return isGenericStatus
+        ? 'Você não tem permissão para realizar esta ação.'
+        : clean;
+    }
+    if (err.status >= 500) {
+      return isGenericStatus
+        ? 'Ocorreu um erro interno. Tente novamente em instantes.'
+        : clean;
+    }
+    return isGenericStatus ? fallback : clean;
+  }
+  if (err instanceof Error && err.message.trim()) {
+    const clean = stripHttpPrefix(err.message);
+    return clean || fallback;
+  }
+  return fallback;
+}
+
 const initialLoggedOut = localStorage.getItem('permaplan_logged_out') === '1';
 const isOfflineDemoEnv = import.meta.env.VITE_OFFLINE_DEMO === 'true';
 
@@ -218,7 +255,14 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   });
 
   if (!res.ok) {
-    let msg = `HTTP ${res.status} (${res.statusText})`;
+    let msg =
+      res.status === 401
+        ? 'Sua sessão expirou. Faça login novamente para continuar.'
+        : res.status === 403
+          ? 'Você não tem permissão para realizar esta ação.'
+          : res.status >= 500
+            ? 'Ocorreu um erro interno. Tente novamente em instantes.'
+            : 'Não foi possível concluir a solicitação.';
     try {
       const errBody = await res.json();
       if (errBody && typeof errBody.error === 'string') {
@@ -229,7 +273,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
         msg = errBody.detail;
       }
     } catch {
-      // keep default status text
+      // keep default friendly message
     }
     throw new ApiError(res.status, msg);
   }
@@ -311,7 +355,7 @@ export const api = {
 
   logout: async (): Promise<void> => {
     try {
-      await fetch('/api/auth/logout', {
+      await fetch(apiUrl('/api/auth/logout'), {
         method: 'POST',
         credentials: 'include',
         headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
@@ -522,7 +566,7 @@ export const api = {
     if (currentHeaderUserId) headers['X-User-Id'] = currentHeaderUserId;
     if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
     const res = await fetch(
-      `/api/items/${encodeURIComponent(itemId)}/attachments`,
+      apiUrl(`/api/items/${encodeURIComponent(itemId)}/attachments`),
       {
         method: 'POST',
         credentials: 'include',
@@ -536,7 +580,10 @@ export const api = {
       attachment?: WorkItemAttachment;
     };
     if (!res.ok || !data.attachment) {
-      throw new Error(data.error || `Falha ao anexar arquivo (HTTP ${res.status})`);
+      throw new ApiError(
+        res.status,
+        data.error || 'Não foi possível anexar o arquivo. Tente novamente.'
+      );
     }
     return data.attachment;
   },
@@ -548,7 +595,7 @@ export const api = {
     ),
 
   getAttachmentDownloadUrl: (attachmentId: string) =>
-    `/api/attachments/${encodeURIComponent(attachmentId)}`,
+    apiUrl(`/api/attachments/${encodeURIComponent(attachmentId)}`),
 
   createPriority: (
     spaceKey: string,
@@ -695,6 +742,14 @@ export const api = {
     requestJson<{ ok: boolean }>(`/api/items/${encodeURIComponent(itemId)}`, {
       method: 'DELETE',
     }),
+
+  deleteItemPermanently: (itemId: string) =>
+    requestJson<{ ok: boolean; permanent?: boolean }>(
+      `/api/items/${encodeURIComponent(itemId)}?permanent=true`,
+      {
+        method: 'DELETE',
+      }
+    ),
 
   addComment: (itemId: string, body: string) =>
     requestJson<{ comment?: Comment }>(

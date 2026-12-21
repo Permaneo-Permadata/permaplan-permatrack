@@ -196,9 +196,11 @@ export const SpacePermissionsModal: React.FC = () => {
         <button
           type="button"
           className="pm-btn pm-btn-sm"
+          aria-label="Fechar"
+          title="Fechar"
           onClick={() => setOpen(false)}
         >
-          <X size={14} /> Fechar
+          <X size={14} />
         </button>
       </div>
 
@@ -238,7 +240,8 @@ export const SpacePermissionsModal: React.FC = () => {
           </span>
         </div>
 
-        {/* 1. MAIN ADMINS GLOBAIS BLINDADOS (IMUTÁVEIS) */}
+        {/* 1. MAIN ADMINS GLOBAIS BLINDADOS (visível apenas para Admins do Espaço / Main Admins) */}
+        {canManage && (
         <div
           className="pm-card"
           style={{ padding: '12px 16px', background: 'var(--surface-elevated)' }}
@@ -359,6 +362,7 @@ export const SpacePermissionsModal: React.FC = () => {
             ))}
           </div>
         </div>
+        )}
 
         {/* 2. FORMULÁRIO DE CONVITE / PRÉ-DELEGAÇÃO POR E-MAIL CORPORATIVO */}
         {canManage ? (

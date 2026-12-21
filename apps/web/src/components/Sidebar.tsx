@@ -469,11 +469,22 @@ export const Sidebar: React.FC = () => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
+                  gap: 8,
                   marginBottom: 6,
+                  flexWrap: 'nowrap',
+                  minWidth: 0,
                 }}
               >
                 <span
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    minWidth: 0,
+                  }}
                 >
                   <span
                     className={`pm-pulse-dot ${sseConnected && !isOfflineFallback ? '' : 'offline'}`}
@@ -487,7 +498,12 @@ export const Sidebar: React.FC = () => {
                   </strong>
                 </span>
                 <span
-                  style={{ color: '#C7CAFF', fontWeight: 700 }}
+                  style={{
+                    color: '#C7CAFF',
+                    fontWeight: 700,
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                  }}
                   className="tabular-nums"
                 >
                   {overview.sla_summary.compliance_pct.toFixed(0)}% SLA

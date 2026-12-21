@@ -495,6 +495,12 @@ CREATE INDEX IF NOT EXISTS org_group_members_user_id_idx ON org_group_members(us
 	if _, err := s.db.ExecContext(ctx, ddl); err != nil {
 		return err
 	}
+	// Backfill avatar_url column on legacy SQLite databases created before avatar_url existed.
+	if _, err := s.db.ExecContext(ctx, `ALTER TABLE users ADD COLUMN avatar_url TEXT NOT NULL DEFAULT ''`); err != nil {
+		if !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+			return err
+		}
+	}
 	return s.rebuildSQLiteWorkItemsWithoutPriorityCheck(ctx)
 }
 

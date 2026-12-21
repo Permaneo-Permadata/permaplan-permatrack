@@ -59,7 +59,7 @@ jobs:
         run: NODE_PATH=/tmp/cd-migrate/node_modules node scripts/cd-migrate.mjs apply
 
   build-and-deploy:
-    name: 2. Build & Deploy (Cloud Run: IA + API Go + Thin BFF Web)
+    name: "2. Build & Deploy (Cloud Run: IA + API Go + Thin BFF Web)"
     needs: migrate
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest

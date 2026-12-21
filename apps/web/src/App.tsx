@@ -122,9 +122,17 @@ export const App: React.FC = () => {
     emailLower === 'vinicius.pinheiro@grupopermaneo.com.br' ||
     emailLower === 'guilherme.pandur@grupopermaneo.com.br';
 
-  // Initial load + Live EventSource (/api/events) without F5
+  // Initial load once on mount
   useEffect(() => {
     bootstrap();
+  }, [bootstrap]);
+
+  // Live EventSource (/api/events) gated on authentication + visibility/polling fallback for multi-user real-time sync
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setSseStatus(false);
+      return;
+    }
 
     let es: EventSource | null = null;
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -134,14 +142,15 @@ export const App: React.FC = () => {
     const triggerSync = () => {
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
-        refreshWorkspaceSilently();
-      }, 120);
+        void refreshWorkspaceSilently();
+      }, 100);
     };
 
     const connectSse = () => {
       if (unmounted) return;
       try {
-        es = new EventSource(apiUrl('/api/events'));
+        es?.close();
+        es = new EventSource(apiUrl('/api/events'), { withCredentials: true });
         es.onopen = () => {
           setSseStatus(true);
         };
@@ -157,7 +166,9 @@ export const App: React.FC = () => {
           }
         };
         [
+          'item_created',
           'item_updated',
+          'item_deleted',
           'schema_updated',
           'worklog_updated',
           'space_updated',
@@ -169,7 +180,7 @@ export const App: React.FC = () => {
           setSseStatus(false);
           es?.close();
           if (!unmounted) {
-            reconnectTimer = setTimeout(connectSse, 4000);
+            reconnectTimer = setTimeout(connectSse, 3000);
           }
         };
       } catch {
@@ -179,13 +190,36 @@ export const App: React.FC = () => {
 
     connectSse();
 
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshWorkspaceSilently();
+        if (!es || es.readyState === EventSource.CLOSED) {
+          connectSse();
+        }
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    window.addEventListener('online', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+
+    // Fallback periódico leve (8s) apenas com aba visível: garante sync instantâneo mesmo se Cloud Run escalar >1 instância
+    const pollTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshWorkspaceSilently();
+      }
+    }, 8000);
+
     return () => {
       unmounted = true;
       if (debounceTimer) clearTimeout(debounceTimer);
       if (reconnectTimer) clearTimeout(reconnectTimer);
+      clearInterval(pollTimer);
+      window.removeEventListener('focus', onFocusOrVisible);
+      window.removeEventListener('online', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
       es?.close();
     };
-  }, [bootstrap, refreshWorkspaceSilently, setSseStatus]);
+  }, [isAuthenticated, refreshWorkspaceSilently, setSseStatus]);
 
   const renderToasts = () =>
     toasts.length > 0 && (
@@ -582,15 +616,29 @@ export const App: React.FC = () => {
                       : undefined
                   }
                 >
-                  {combinedMode ? 'CONSOLIDADO' : activeSpaceKey}
+                  {combinedMode ? 'TODOS' : activeSpaceKey}
                 </span>
                 <h1 className="pm-space-title-inline">
                   {combinedMode
-                    ? `Visão Consolidada (${combinedSpacesIncluded.length || spaces.length})${activeCombinedGroup ? ` · ${activeCombinedGroup.name}` : ''} · ${VIEW_TITLES[activeView]}`
+                    ? `Todos os Espaços (${combinedSpacesIncluded.length || spaces.length})${activeCombinedGroup ? ` · ${activeCombinedGroup.name}` : ''} · ${VIEW_TITLES[activeView]}`
                     : activeSpaceObj?.name
                       ? `${activeSpaceObj.name} · ${VIEW_TITLES[activeView]}`
                       : VIEW_TITLES[activeView]}
                 </h1>
+                {!combinedMode && canCustomizeSpace && (
+                  <button
+                    type="button"
+                    className={`pm-btn pm-btn-icon pm-btn-xs ${
+                      activeView === 'space_settings' ? 'pm-btn-indigo' : ''
+                    }`}
+                    onClick={() => setActiveView('space_settings')}
+                    title="Configuração deste Espaço (Workflow, Colunas, Prioridades e Membros)"
+                    aria-label="Configuração do Espaço"
+                    style={{ flexShrink: 0 }}
+                  >
+                    <Settings size={13} />
+                  </button>
+                )}
                 <span className="pm-space-meta tabular-nums">
                   {totalCount} tickets · <strong>{formatHours(totalRollupHours)}</strong>
                 </span>

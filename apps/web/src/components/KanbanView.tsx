@@ -9,12 +9,12 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Flag,
   Layers,
   PauseCircle,
   Plus,
   Search,
   Settings2,
+  X,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { UserAvatar } from './UserAvatar';
@@ -434,6 +434,9 @@ const KanbanColumn: React.FC<{
   const requestStatusTransition = useAppStore((s) => s.requestStatusTransition);
   const createWorkItem = useAppStore((s) => s.createWorkItem);
   const setNewStatusModalOpen = useAppStore((s) => s.setNewStatusModalOpen);
+  const deleteStatus = useAppStore((s) => s.deleteStatus);
+  const activeSpaceKey = useAppStore((s) => s.activeSpaceKey);
+  const statusesCount = useAppStore((s) => s.schema.statuses.length);
 
   const colRef = useRef<HTMLDivElement | null>(null);
   const hdRef = useRef<HTMLDivElement | null>(null);
@@ -575,20 +578,48 @@ const KanbanColumn: React.FC<{
             </span>
           )}
           {canCustomizeSpace && (
-            <button
-              type="button"
-              className="pm-btn pm-btn-icon"
-              style={{
-                width: 26,
-                height: 26,
-                border: 'none',
-                background: 'transparent',
-              }}
-              onClick={() => setNewStatusModalOpen(true, statusDef)}
-              title="Configurar ou excluir etapa No-Code"
-            >
-              <Settings2 size={13} />
-            </button>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+              <button
+                type="button"
+                className="pm-btn pm-btn-icon"
+                style={{
+                  width: 24,
+                  height: 24,
+                  border: 'none',
+                  background: 'transparent',
+                }}
+                onClick={() => setNewStatusModalOpen(true, statusDef)}
+                title="Editar etapa/coluna"
+                aria-label={`Editar coluna ${statusDef.label}`}
+              >
+                <Settings2 size={13} />
+              </button>
+              <button
+                type="button"
+                className="pm-btn pm-btn-icon"
+                disabled={statusesCount <= 1}
+                style={{
+                  width: 24,
+                  height: 24,
+                  border: 'none',
+                  background: 'transparent',
+                  color: statusesCount <= 1 ? 'var(--muted)' : '#DC4C4C',
+                }}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `Excluir a coluna "${statusDef.label}"? Os tickets nela serão movidos para a primeira etapa disponível.`
+                    )
+                  ) {
+                    void deleteStatus(activeSpaceKey, statusDef.id);
+                  }
+                }}
+                title="Excluir coluna"
+                aria-label={`Excluir coluna ${statusDef.label}`}
+              >
+                <X size={13} />
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -675,7 +706,6 @@ export const KanbanView: React.FC = () => {
   const setKanbanGroupBy = useAppStore((s) => s.setKanbanGroupBy);
   const reorderNoCodeStatuses = useAppStore((s) => s.reorderNoCodeStatuses);
   const setNewStatusModalOpen = useAppStore((s) => s.setNewStatusModalOpen);
-  const setPrioritiesModalOpen = useAppStore((s) => s.setPrioritiesModalOpen);
 
   const effectiveRole = resolveEffectiveSpaceRole(
     currentUser,
@@ -1030,27 +1060,15 @@ export const KanbanView: React.FC = () => {
           </div>
 
           {canCustomizeSpace && (
-            <>
-              <button
-                type="button"
-                className="pm-btn pm-btn-sm"
-                onClick={() => setPrioritiesModalOpen(true)}
-                title="Gerenciar Prioridades deste Espaço (No-Code)"
-              >
-                <Flag size={13} />
-                <span>Prioridades</span>
-              </button>
-
-              <button
-                type="button"
-                className="pm-btn pm-btn-sm pm-btn-sage-ghost"
-                onClick={() => setNewStatusModalOpen(true, null)}
-                title="Criar nova etapa/coluna No-Code"
-              >
-                <Plus size={13} />
-                <span>+ Etapa</span>
-              </button>
-            </>
+            <button
+              type="button"
+              className="pm-btn pm-btn-sm pm-btn-sage-ghost"
+              onClick={() => setNewStatusModalOpen(true, null)}
+              title="Criar nova etapa/coluna No-Code"
+            >
+              <Plus size={13} />
+              <span>+ Etapa</span>
+            </button>
           )}
 
           {kanbanGroupBy === 'none' && (

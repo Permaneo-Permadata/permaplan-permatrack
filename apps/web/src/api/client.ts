@@ -209,6 +209,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 
   const res = await fetch(apiUrl(path), {
     ...init,
+    cache: init?.cache ?? 'no-store',
     credentials: 'include',
     headers: {
       ...headers,

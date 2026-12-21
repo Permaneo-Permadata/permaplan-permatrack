@@ -35,6 +35,7 @@ export const Sidebar: React.FC = () => {
   const activeSpaceKey = useAppStore((s) => s.activeSpaceKey);
   const schema = useAppStore((s) => s.schema);
   const switchSpace = useAppStore((s) => s.switchSpace);
+  const openSpaceSettings = useAppStore((s) => s.openSpaceSettings);
   const combinedMode = useAppStore((s) => s.combinedMode);
   const combinedGroupId = useAppStore((s) => s.combinedGroupId);
   const setCombinedMode = useAppStore((s) => s.setCombinedMode);
@@ -235,135 +236,164 @@ export const Sidebar: React.FC = () => {
             role="list"
             aria-label="Lista de espaços autorizados"
             style={{
-              maxHeight: filteredSpaces.length > 10 ? 340 : 380,
+              maxHeight: filteredSpaces.length > 10 ? 340 : 400,
               overflowY: filteredSpaces.length > 10 ? 'auto' : 'visible',
             }}
           >
+            {/* Opção unificada 2-em-1: "Todos os Espaços" dentro do próprio seletor (substitui Visão Consolidada separada) */}
+            {spaces.length > 1 && !spaceQuery.trim() && (
+              <button
+                type="button"
+                className={`pm-side-btn ${combinedMode ? 'active' : ''}`}
+                style={{ padding: '7px 10px' }}
+                onClick={() => setCombinedMode(true)}
+                title="Exibir tickets de todos os seus espaços juntos"
+              >
+                <Layers size={14} style={{ flexShrink: 0 }} />
+                <span
+                  className="pm-hide-compact"
+                  style={{
+                    flex: 1,
+                    textAlign: 'left',
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                  }}
+                >
+                  Todos os Espaços
+                </span>
+                <span className="pm-side-pill pm-hide-compact">
+                  {spaces.length}
+                </span>
+              </button>
+            )}
+
             {filteredSpaces.map((sp) => {
               const isActive = !combinedMode && sp.key === activeSpaceKey;
+              const canConfigThisSpace =
+                isMainAdmin ||
+                sp.my_role === 'space_admin' ||
+                sp.my_role === 'editor' ||
+                sp.my_role === 'main_admin';
               return (
-                <button
+                <div
                   key={sp.key}
-                  type="button"
-                  className={`pm-side-btn ${isActive ? 'active' : ''}`}
-                  style={{ padding: '7px 10px' }}
-                  onClick={() => switchSpace(sp.key)}
-                  title={`${sp.key} — ${sp.name} (${getRoleShort(sp.my_role)})`}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 2,
+                    width: '100%',
+                  }}
                 >
-                  <span className="pm-space-key-badge">{sp.key}</span>
-                  <span
-                    className="pm-hide-compact"
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                      fontSize: 12.5,
-                    }}
+                  <button
+                    type="button"
+                    className={`pm-side-btn ${isActive ? 'active' : ''}`}
+                    style={{ padding: '7px 8px', flex: 1, minWidth: 0 }}
+                    onClick={() => switchSpace(sp.key)}
+                    title={`${sp.key} — ${sp.name} (${getRoleShort(sp.my_role)})`}
                   >
-                    {sp.name}
-                  </span>
-                  <span
-                    className="pm-hide-compact"
-                    style={{
-                      fontSize: 9.5,
-                      fontWeight: 700,
-                      padding: '1px 6px',
-                      borderRadius: 999,
-                      background: isActive
-                        ? 'rgba(255, 255, 255, 0.22)'
-                        : 'rgba(255, 255, 255, 0.08)',
-                      color: '#FFFFFF',
-                      flexShrink: 0,
-                    }}
-                  >
-                    {getRoleShort(sp.my_role)}
-                  </span>
-                </button>
+                    <span className="pm-space-key-badge">{sp.key}</span>
+                    <span
+                      className="pm-hide-compact"
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        fontSize: 12.5,
+                        textAlign: 'left',
+                      }}
+                    >
+                      {sp.name}
+                    </span>
+                  </button>
+                  {canConfigThisSpace && (
+                    <button
+                      type="button"
+                      className="pm-hide-compact"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void openSpaceSettings(sp.key);
+                      }}
+                      title={`Configurar espaço ${sp.key} (Workflow, Colunas, Prioridades e Membros)`}
+                      aria-label={`Configurar espaço ${sp.key}`}
+                      style={{
+                        width: 24,
+                        height: 28,
+                        borderRadius: 6,
+                        border: 0,
+                        background:
+                          isActive && activeView === 'space_settings'
+                            ? 'rgba(100, 103, 193, 0.4)'
+                            : 'transparent',
+                        color: 'rgba(255, 255, 255, 0.65)',
+                        display: 'inline-grid',
+                        placeItems: 'center',
+                        cursor: 'pointer',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Settings size={13} />
+                    </button>
+                  )}
+                </div>
               );
             })}
           </div>
 
-          {/* F3: Combined Board Multi-Espaço & Filtro por Grupo Multidisciplinar */}
-          <div style={{ marginTop: 6 }}>
-            <button
-              type="button"
-              className={`pm-side-btn ${combinedMode ? 'active' : ''}`}
+          {/* Filtro por Grupo Multidisciplinar exibido apenas quando "Todos os Espaços" está selecionado */}
+          {combinedMode && (
+            <div
+              className="pm-hide-compact"
               style={{
-                padding: '7px 10px',
-                border: combinedMode
-                  ? '1px solid rgba(165, 168, 232, 0.55)'
-                  : '1px dashed rgba(165, 168, 232, 0.28)',
+                marginTop: 6,
+                padding: '6px 8px',
+                borderRadius: 8,
+                background: 'rgba(255, 255, 255, 0.06)',
+                border: '1px solid rgba(165, 168, 232, 0.24)',
               }}
-              onClick={() => setCombinedMode(true)}
-              title="Visão Consolidada Multi-Espaço (Combined Board)"
             >
-              <Layers size={15} />
-              <span
-                className="pm-hide-compact"
-                style={{ flex: 1, textAlign: 'left', fontSize: 12.5 }}
-              >
-                Visão Consolidada
-              </span>
-              <span className="pm-side-pill pm-hide-compact">
-                {spaces.length}
-              </span>
-            </button>
-
-            {combinedMode && (
-              <div
-                className="pm-hide-compact"
+              <label
+                htmlFor="pm-combined-group-select"
                 style={{
-                  marginTop: 6,
-                  padding: '6px 8px',
-                  borderRadius: 8,
-                  background: 'rgba(255, 255, 255, 0.06)',
-                  border: '1px solid rgba(165, 168, 232, 0.24)',
+                  display: 'block',
+                  fontSize: 9.5,
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: 0.5,
+                  color: '#C7CAFF',
+                  marginBottom: 4,
                 }}
               >
-                <label
-                  htmlFor="pm-combined-group-select"
-                  style={{
-                    display: 'block',
-                    fontSize: 9.5,
-                    fontWeight: 700,
-                    textTransform: 'uppercase',
-                    letterSpacing: 0.5,
-                    color: '#C7CAFF',
-                    marginBottom: 4,
-                  }}
-                >
-                  Grupo Multidisciplinar
-                </label>
-                <select
-                  id="pm-combined-group-select"
-                  aria-label="Filtrar Visão Consolidada por Grupo Multidisciplinar"
-                  value={combinedGroupId}
-                  onChange={(e) => setCombinedMode(true, e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '5px 7px',
-                    borderRadius: 6,
-                    border: '1px solid rgba(255, 255, 255, 0.18)',
-                    background: '#0C1C47',
-                    color: '#FFFFFF',
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    fontFamily: 'inherit',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <option value="">Todos os Espaços</option>
-                  {orgGroups.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name} ({g.member_count})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
+                Filtrar por Grupo
+              </label>
+              <select
+                id="pm-combined-group-select"
+                aria-label="Filtrar Todos os Espaços por Grupo Multidisciplinar"
+                value={combinedGroupId}
+                onChange={(e) => setCombinedMode(true, e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '5px 7px',
+                  borderRadius: 6,
+                  border: '1px solid rgba(255, 255, 255, 0.18)',
+                  background: '#0C1C47',
+                  color: '#FFFFFF',
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  fontFamily: 'inherit',
+                  cursor: 'pointer',
+                }}
+              >
+                <option value="">Todos os Grupos</option>
+                {orgGroups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name} ({g.member_count})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       )}
 

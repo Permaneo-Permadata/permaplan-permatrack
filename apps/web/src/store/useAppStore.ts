@@ -168,6 +168,7 @@ interface AppState {
   logout: () => Promise<void>;
   switchUser: (userId: string) => Promise<void>;
   switchSpace: (spaceKey: string) => Promise<void>;
+  openSpaceSettings: (spaceKey: string) => Promise<void>;
   loadSpaceData: () => Promise<void>;
   setCombinedMode: (enabled: boolean, groupId?: string) => Promise<void>;
   loadFinOpsStatus: () => Promise<void>;
@@ -1012,32 +1013,51 @@ export const useAppStore = create<AppState>((set, get) => ({
         return;
       }
 
-      const [schema, itemsRes, overview, wlRes] = await Promise.all([
+      const [schemaRes, itemsRes, overviewRes, wlRes] = await Promise.allSettled([
         api.getSpaceSchema(spaceKey),
         api.getItems(spaceKey),
         api.getOverview(spaceKey),
         api.getWorklogs(spaceKey),
       ]);
-      set((s) => ({
-        spaces,
-        activeSpaceKey: spaceKey,
-        schema,
-        flatItems: itemsRes.flat_items,
-        treeItems:
-          itemsRes.tree_items.length > 0
-            ? itemsRes.tree_items
-            : buildTreeFromFlat(itemsRes.flat_items),
-        totalCount: itemsRes.total_count,
-        totalRollupHours: itemsRes.total_rollup_hours,
-        overview,
-        worklogs: wlRes.worklogs,
-        drawerRefreshTick: s.drawerRefreshTick + 1,
-        lastSsePulse: Date.now(),
-      }));
+      set((s) => {
+        const nextFlat =
+          itemsRes.status === 'fulfilled' ? itemsRes.value.flat_items : s.flatItems;
+        const nextTree =
+          itemsRes.status === 'fulfilled'
+            ? itemsRes.value.tree_items.length > 0
+              ? itemsRes.value.tree_items
+              : buildTreeFromFlat(itemsRes.value.flat_items)
+            : s.treeItems;
+        return {
+          spaces,
+          activeSpaceKey: spaceKey,
+          schema: schemaRes.status === 'fulfilled' ? schemaRes.value : s.schema,
+          flatItems: nextFlat,
+          treeItems: nextTree,
+          totalCount:
+            itemsRes.status === 'fulfilled' ? itemsRes.value.total_count : s.totalCount,
+          totalRollupHours:
+            itemsRes.status === 'fulfilled'
+              ? itemsRes.value.total_rollup_hours
+              : s.totalRollupHours,
+          overview: overviewRes.status === 'fulfilled' ? overviewRes.value : s.overview,
+          worklogs: wlRes.status === 'fulfilled' ? wlRes.value.worklogs : s.worklogs,
+          drawerRefreshTick: s.drawerRefreshTick + 1,
+          lastSsePulse: Date.now(),
+        };
+      });
       void get().loadFinOpsStatus();
     } catch {
       // ignore transient background error
     }
+  },
+
+  openSpaceSettings: async (spaceKey) => {
+    const target = spaceKey.toUpperCase();
+    if (get().combinedMode || get().activeSpaceKey !== target) {
+      await get().switchSpace(target);
+    }
+    set({ activeView: 'space_settings' });
   },
 
   createSpace: async (payload) => {
@@ -1297,7 +1317,27 @@ export const useAppStore = create<AppState>((set, get) => ({
 
     try {
       const created = await api.createItem(spaceKey, enrichedPayload);
-      await get().refreshWorkspaceSilently();
+      // Atualização imediata no estado local (zero necessidade de F5 mesmo se SSE oscilar)
+      set((s) => {
+        const shouldShowInCurrentView =
+          s.combinedMode || created.space_key === s.activeSpaceKey;
+        if (!shouldShowInCurrentView) return s;
+        const alreadyExists = s.flatItems.some((it) => it.id === created.id);
+        const nextFlat = alreadyExists
+          ? s.flatItems.map((it) => (it.id === created.id ? created : it))
+          : [...s.flatItems, created];
+        const nextRollup = nextFlat.reduce(
+          (acc, it) => acc + Number(it.direct_hours || 0),
+          0
+        );
+        return {
+          flatItems: nextFlat,
+          treeItems: buildTreeFromFlat(nextFlat),
+          totalCount: nextFlat.length,
+          totalRollupHours: Number(nextRollup.toFixed(2)),
+        };
+      });
+      void get().refreshWorkspaceSilently();
       get().pushToast(`Ticket ${created.code} criado com sucesso!`, 'success');
       return created;
     } catch (err) {
